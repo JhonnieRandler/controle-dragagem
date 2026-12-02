@@ -91,7 +91,7 @@ def ler_ciclos(fn):
         coment = {ws.cell(r, c).coordinate: ws.cell(r, c).comment.text.strip()
                   for c in range(2, 20) if ws.cell(r, c).comment}
         cic[n] = {
-            "linha": r, "bacia": b.strip().upper(), "quad": norm_quad(g(3)), "quad_txt": None if g(3) is None else str(g(3)),
+            "linha": r, "bacia": re.sub(r"\s*/\s*", "/", b.strip().upper()), "quad": norm_quad(g(3)), "quad_txt": None if g(3) is None else str(g(3)),
             "cota": g(4), "bat": (g(5) or "").strip().upper() or None,
             "ini": dth(data(g(7)), hora(g(8))), "fim": dth(data(g(9)), hora(g(10))),
             "sai": sai, "des": des, "ret": dth(data(g(15)), hora(g(16))),

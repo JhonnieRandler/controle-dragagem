@@ -138,6 +138,17 @@ def ler_arranjo(fn):
             cantos = [c + sa * va / 2 + sb * vb / 2 for sa, sb in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
             malha[t] = {"c": [round(c[0], 2), round(c[1], 2)], "p": [[round(x, 2), round(y, 2)] for x, y in cantos], "bloco": b["id"]}
         blocos.append({"id": b["id"], "nome": b["nome"], "aprox": False})
+    # Junção Norte × Sul: no desenho a coluna X da malha Norte (9X, 10X) fica meia célula sobre
+    # 4A/5A da malha Sul e fora do reticulado Norte (~1,8 m). Nessas células usa o círculo do desenho.
+    sul = [np.array(m["c"]) for m in malha.values() if m["bloco"] == "sul"]
+    for t, m in malha.items():
+        c = np.array(m["c"])
+        if m["bloco"] == "norte" and min(np.hypot(*(s - c)) for s in sul) < 8:
+            d = centros[t] - c
+            m["c"] = [round(c[0] + d[0], 2), round(c[1] + d[1], 2)]
+            m["p"] = [[round(x + d[0], 2), round(y + d[1], 2)] for x, y in m["p"]]
+            m["sobrepoe"] = True
+            print(f"  {t}: deslocado {np.hypot(*d):.2f} m para o círculo do desenho (sobrepõe a malha Sul)")
     # platôs pelas tabelas de coordenadas
     textos = [(e.plain_text().strip(), e.dxf.insert.x, e.dxf.insert.y)
               for e in disassemble.recursive_decompose(msp) if e.dxftype() == "MTEXT"]

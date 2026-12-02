@@ -1,0 +1,172 @@
+/* Controle de Dragagem no Firestore: controles/dragagem
+
+   controles/dragagem                      resumo: nome, config (batimetria/fator), ciclos{total, fontes,
+                                           aferidos_ate, publicado_em}, cronograma{fonte, memoria,
+                                           data_status, publicado_em}, resumo{volume_previsto,
+                                           baseline_ini, baseline_fim}  ← o que o index.html (leitura) usa
+   controles/dragagem/ciclos/{0001}        um documento por ciclo (horários em "AAAA-MM-DDTHH:MM", hora local)
+   controles/dragagem/cronograma/{A1240}   uma atividade do P6 por documento (datas "AAAA-MM-DD")
+   controles/dragagem/registros/afericao   divergências aferido × produção
+   controles/dragagem/publicacoes/{auto}   histórico
+
+   O painel trabalha internamente com "linhas" (o formato da planilha consolidada, igual ao
+   dados_dragagem.js). Este módulo converte linhas <-> documentos nos dois sentidos. */
+import {
+  lerControle, lerColecao, lerDoc, gravarDoc, atualizarControle, substituirColecao, registrarPublicacao,
+  serverTimestamp, paraData,
+} from "./controles.js";
+
+export const ID = "dragagem";
+const INFO = {
+  nome: "Controle de Dragagem",
+  obra: "WS-F3 — Consórcio Santa Dulce",
+  descricao: "Ciclos dos batelões (aferido + produção), cronograma P6 e memória de avanço",
+  schema: 1,
+};
+
+/* ---------- datas: serial do Excel (dias) / minutos <-> texto ISO local ---------- */
+const p2 = (n) => String(n).padStart(2, "0");
+const EPOCA = 25569;                                    // 01/01/1970 em serial do Excel
+const partes = (dias) => { const d = new Date(Math.round((dias - EPOCA) * 864e5)); return [d.getUTCFullYear(), p2(d.getUTCMonth() + 1), p2(d.getUTCDate()), d]; };
+export const minIso = (m) => { if (m == null) return null; const [y, mo, d, x] = partes(m / 1440); return `${y}-${mo}-${d}T${p2(x.getUTCHours())}:${p2(x.getUTCMinutes())}`; };
+export const isoMin = (s) => { if (!s) return null; const [a, b] = s.split("T"), [y, mo, d] = a.split("-").map(Number), [h, mi] = (b || "00:00").split(":").map(Number);
+  return Math.round(Date.UTC(y, mo - 1, d, h, mi) / 6e4) + EPOCA * 1440; };
+export const serialIso = (s) => { if (s == null) return null; const [y, mo, d] = partes(Math.floor(s)); return `${y}-${mo}-${d}`; };
+export const isoSerial = (s) => (s ? Math.round(isoMin(s) / 1440) : null);
+const fmtData = (t) => { const d = paraData(t); return d ? d.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : null; };
+
+/* ---------- ciclos: linhas <-> documentos ---------- */
+const CAB = ["BACIA", "QUADRANTE", "ELEV.", "NOME", "NÚMERO", "DATA", "HORÁRIO", "DATA", "HORÁRIO", "TEMPO",
+  "DATA", "HORÁRIO", "HORÁRIO", "DATA", "HORÁRIO", "TEMPO", "TEMPO", "(M3)", "(M3)"];
+const dm = (d, f) => (d == null || f == null ? null : Math.round(d) * 1440 + Math.round(f * 1440));
+const ehCiclo = (l) => l && typeof l[5] === "number" && typeof l[1] === "string";
+
+export function cfgDeLinhas(linhas) {
+  const v = (i) => (linhas[i] && linhas[i][27] != null ? linhas[i][27] : null), r = (i) => (linhas[i] && linhas[i][26]) || null;
+  const cfg = { batimetria: v(1), rotulo_batimetria: r(1), acumulado: v(2), rotulo_acumulado: r(2), fator: v(3) };
+  if (cfg.fator == null && cfg.batimetria && cfg.acumulado) cfg.fator = cfg.batimetria / cfg.acumulado;
+  return cfg;
+}
+
+export function ciclosDeLinhas(linhas, meta) {
+  return linhas.filter(ehCiclo).map((l) => {
+    const n = l[5], o = meta?.ciclos?.[n] || {};
+    const sai = dm(l[11], l[12]);
+    let des = null;
+    if (sai != null && l[13] != null) { des = Math.floor(sai / 1440) * 1440 + Math.round(l[13] * 1440); if (des < sai) des += 1440; }
+    return {
+      numero: n, bacia: l[1], quadrantes: l[2] ?? null, cota: l[3] ?? null, batelao: l[4] ?? null,
+      inicio_carga: minIso(dm(l[6], l[7])), fim_carga: minIso(dm(l[8], l[9])), saida: minIso(sai),
+      despejo: minIso(des), retorno: minIso(dm(l[14], l[15])),
+      volume: typeof l[18] === "number" ? l[18] : null, volume_ajustado: typeof l[19] === "number" ? l[19] : null,
+      fonte: o.fonte ?? null, rdo: o.rdo ?? null, obs_rdo: o.obs ?? null, notas: o.notas || [], correcoes: o.correcoes || [],
+    };
+  });
+}
+
+export function linhasDeCiclos(ciclos, cfg = {}) {
+  const linhas = Array.from({ length: 5 }, () => Array(28).fill(null));
+  linhas[1][1] = "CICLO DA DRAGAGEM - CONSOLIDADO (aferido + produção)";
+  if (cfg.fator) {
+    linhas[1][26] = cfg.rotulo_batimetria || "Resultado Batimetria:"; linhas[1][27] = cfg.batimetria;
+    linhas[2][26] = cfg.rotulo_acumulado || "Acumulado:"; linhas[2][27] = cfg.acumulado;
+    linhas[3][26] = "Fator de ajuste:"; linhas[3][27] = cfg.fator;
+  }
+  CAB.forEach((t, i) => (linhas[4][i + 1] = t));
+  const dia = (m) => (m == null ? null : Math.floor(m / 1440)), fr = (m) => (m == null ? null : (m % 1440) / 1440);
+  for (const c of [...ciclos].sort((a, b) => a.numero - b.numero)) {
+    const ini = isoMin(c.inicio_carga), fim = isoMin(c.fim_carga), sai = isoMin(c.saida), des = isoMin(c.despejo), ret = isoMin(c.retorno);
+    linhas.push([null, c.bacia, c.quadrantes, c.cota, c.batelao, c.numero, dia(ini), fr(ini), dia(fim), fr(fim), null,
+      dia(sai), fr(sai), fr(des), dia(ret), fr(ret), null, null, c.volume, c.volume_ajustado]);
+  }
+  return linhas;
+}
+
+export function metaDeCiclos(ciclos, principal, afericao) {
+  const pc = principal?.ciclos || {};
+  return {
+    arquivo: "Firebase", fontes: pc.fontes || {}, modificado: pc.gerado_em || "", aferidos_ate: pc.aferidos_ate ?? null,
+    ciclos: Object.fromEntries(ciclos.map((c) => [c.numero, { fonte: c.fonte, rdo: c.rdo, obs: c.obs_rdo, notas: c.notas || [], correcoes: c.correcoes || [] }])),
+    divergencias: afericao?.divergencias || [],
+  };
+}
+
+/* ---------- cronograma ---------- */
+const DATAS_CR = ["bl_ini", "bl_fim", "ini", "fim"];
+export function cronogramaParaDocs(cr) {
+  return cr.atividades.map((a, i) => {
+    const d = { ...a, ordem: i };
+    DATAS_CR.forEach((k) => (d[k] = serialIso(a[k])));
+    Object.keys(d).forEach((k) => d[k] === undefined && (d[k] = null));
+    return d;
+  });
+}
+export function cronogramaDeDocs(info, docs) {
+  return {
+    fonte: info?.fonte || null, memoria: info?.memoria || null, data_status: isoSerial(info?.data_status),
+    atividades: docs.map(({ _id, ordem, ...a }) => { const x = { ...a }; DATAS_CR.forEach((k) => (x[k] = isoSerial(a[k]))); return x; }),
+  };
+}
+/** volume previsto e período da dragagem na baseline (o que a página de leitura precisa) */
+export function resumoDoCronograma(cr, emSerial = false) {
+  const at = (cr?.atividades || []).filter((a) => a.tipo === "dragagem");
+  const bl = at.filter((a) => a.bl_ini != null && a.bl_fim != null);
+  const ini = bl.length ? Math.min(...bl.map((a) => a.bl_ini)) : null, fim = bl.length ? Math.max(...bl.map((a) => a.bl_fim)) : null;
+  const r = { volume_previsto: at.reduce((s, a) => s + (a.vol || 0), 0) || null, baseline_ini: ini, baseline_fim: fim };
+  return emSerial ? r : { ...r, baseline_ini: serialIso(ini), baseline_fim: serialIso(fim) };
+}
+
+/* ---------- leitura ---------- */
+/** Lê do Firestore. completo = true traz também aferição e cronograma (só a página de edição). */
+export async function lerDragagem({ completo = false } = {}) {
+  const principal = await lerControle(ID);
+  if (!principal) return { principal: null, ciclos: [] };
+  const ciclos = await lerColecao(ID, "ciclos", "numero");
+  let afericao = null, atividades = [];
+  if (completo) [afericao, atividades] = await Promise.all([lerDoc(ID, "registros", "afericao"), lerColecao(ID, "cronograma", "ordem")]);
+  return { principal, ciclos, afericao, atividades };
+}
+
+/** Coloca o que veio do Firestore nas variáveis globais que o painel (painel/app.js) usa. */
+export function aplicarNoPainel(d, completo) {
+  const p = d.principal;
+  window.DRAGAGEM_PADRAO = { linhas: linhasDeCiclos(d.ciclos, p.config || {}), meta: metaDeCiclos(d.ciclos, p, d.afericao) };
+  const r = p.resumo || {};
+  window.RESUMO_DRAGAGEM = { volume_previsto: r.volume_previsto || null, baseline_ini: isoSerial(r.baseline_ini), baseline_fim: isoSerial(r.baseline_fim) };
+  if (completo && d.atividades.length) window.CRONOGRAMA = cronogramaDeDocs(p.cronograma, d.atividades);
+  const quando = fmtData(p.ciclos?.publicado_em);
+  window.FONTE_DADOS = `Firebase · ${d.ciclos.length} ciclos` + (quando ? ` · publicado em ${quando}` : "");
+}
+
+/* ---------- publicação (secret.html) ---------- */
+const nomeDoc = (c) => String(c.numero).padStart(4, "0");
+
+/** Publica os ciclos carregados no painel ({linhas, meta}): substitui a coleção inteira. */
+export async function publicarCiclos(dataset) {
+  const ciclos = ciclosDeLinhas(dataset.linhas, dataset.meta), cfg = cfgDeLinhas(dataset.linhas), m = dataset.meta || {};
+  if (!ciclos.length) throw new Error("nenhum ciclo para publicar");
+  const r = await substituirColecao(ID, "ciclos", ciclos, nomeDoc);
+  await gravarDoc(ID, "registros", "afericao", { divergencias: m.divergencias || [], aferidos_ate: m.aferidos_ate ?? null, atualizado_em: serverTimestamp() });
+  const fontes = m.fontes || {};
+  await atualizarControle(ID, {
+    ...INFO, config: cfg,
+    ciclos: { total: ciclos.length, aferidos_ate: m.aferidos_ate ?? null, fontes, gerado_em: m.modificado || null, publicado_em: serverTimestamp() },
+  });
+  await registrarPublicacao(ID, { tipo: "ciclos", quantidade: ciclos.length, removidos: r.removidos, arquivos: Object.values(fontes).filter(Boolean) });
+  return { ...r, total: ciclos.length };
+}
+
+/** Publica o cronograma (formato window.CRONOGRAMA) e o resumo usado pela página de leitura. */
+export async function publicarCronograma(cr) {
+  if (!cr?.atividades?.length) throw new Error("cronograma vazio");
+  const r = await substituirColecao(ID, "cronograma", cronogramaParaDocs(cr), (a) => a.id);
+  await atualizarControle(ID, {
+    ...INFO,
+    cronograma: { fonte: cr.fonte || null, memoria: cr.memoria || null, data_status: serialIso(cr.data_status), publicado_em: serverTimestamp() },
+    resumo: resumoDoCronograma(cr),
+  });
+  await registrarPublicacao(ID, { tipo: "cronograma", quantidade: cr.atividades.length, removidos: r.removidos, arquivos: [cr.fonte, cr.memoria].filter(Boolean) });
+  return { ...r, total: cr.atividades.length };
+}
+
+export { lerControle, paraData, fmtData };
