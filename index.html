@@ -226,6 +226,12 @@ table.ciclos tr:hover td{background:var(--chip)}
     <div id="gantt"></div>
   </section>
 
+  <section class="card" id="cardAfer" style="margin-bottom:14px;display:none">
+    <h2>Aferição dos dados</h2>
+    <div class="sub" id="aferSub"></div>
+    <div id="aferCorpo"></div>
+  </section>
+
   <section class="card">
     <div class="head">
       <div><h2>Ciclos</h2><div class="sub" id="subTab"></div></div>
@@ -295,17 +301,9 @@ function lerQuadrantes(txt){
     let m = t.match(/^(\d{1,2})([A-Z])$/); if (m) return {r:+m[1], c:m[2]};
     m = t.match(/^([A-Z])(\d{1,2})$/); if (m) return {r:+m[2], c:m[1]};
     return null; };
-  for (const parte of String(txt).split(/[\/;,]/)) {
+  // "/", "-", "–", ";" e "," separam quadrantes (a produção usa "7E - 8E - 8F" como lista)
+  for (const parte of String(txt).split(/[\/;,\-–]/)) {
     if (!parte.trim()) continue;
-    const faixa = parte.split(/\s+-\s+|\s*–\s*|(?<=[A-Z])-(?=\d)/i);
-    if (faixa.length === 2) {
-      const a = norm(faixa[0]), b = norm(faixa[1]);
-      if (a && b) {
-        if (a.r === b.r) { const [x,y] = [a.c,b.c].sort(); for (let k=x.charCodeAt(0); k<=y.charCodeAt(0); k++) out.add(a.r + String.fromCharCode(k)); continue; }
-        if (a.c === b.c) { const [x,y] = [a.r,b.r].sort((p,q)=>p-q); for (let r=x; r<=y; r++) out.add(r + a.c); continue; }
-        out.add(a.r+a.c); out.add(b.r+b.c); continue;
-      }
-    }
     const q = norm(parte);
     if (q) out.add(q.r + q.c); else erros.push(parte.trim());
   }
@@ -371,8 +369,10 @@ const S = {dados:null, fonte:"", de:null, ate:null, grupo:"dia", bacia:"", bat:"
   mMet:"vol", mEsc:"per", mVista: window.MAPA_BASE ? "real" : "esq", sel:null, replay:null, sort:{k:"n", d:1}};
 const charts = {};
 
-function carregarLinhas(linhas, fonte){
+function carregarLinhas(linhas, fonte, meta){
   S.dados = interpretar(linhas);
+  S.meta = meta || null;
+  S.dados.ciclos.forEach(c => c.orig = meta?.ciclos?.[c.n] || null);
   S.fonte = fonte;
   const cs = S.dados.ciclos, datas = cs.map(c => c.t.ini).filter(x => x != null);
   S.min = Math.floor(Math.min(...datas)); S.max = Math.floor(Math.max(...cs.map(c => c.t.ret ?? c.t.sai ?? c.t.fim ?? c.t.ini).filter(x=>x!=null)));
@@ -417,7 +417,7 @@ function render(){
   if (!S.dados) return;
   $("#fDe").value = fIso(S.de); $("#fAte").value = fIso(S.ate);
   const cs = filtrados();
-  renderAlertas(); renderKpis(cs); renderCharts(cs); prepararReplay(); renderMapa(); renderDetalhe(); renderGantt(cs); renderTabela(cs);
+  renderAlertas(); renderKpis(cs); renderCharts(cs); prepararReplay(); renderMapa(); renderDetalhe(); renderGantt(cs); renderAfericao(); renderTabela(cs);
 }
 
 function renderAlertas(){
@@ -643,6 +643,7 @@ function renderMapaReal(){
   B.camadas.curvas.forEach(c => o += `<path d="${pth(c.p)}" fill="none" stroke="var(--grid)" stroke-width=".5"/>`);
   B.camadas.cais.forEach(c => o += `<path d="${pth(c.p,true)}" fill="var(--cell-line)" opacity=".7"/>`);
   B.camadas.plato.forEach(c => o += `<path d="${pth(c.p,true)}" fill="var(--chip)" stroke="var(--muted)" stroke-width=".6" stroke-dasharray="3 2"/>`);
+  const rotPlatos = B.camadas.plato.map(c => { const v = c.p.slice(0,-1).map(V); return [Math.min(...v.map(p=>p[0])), Math.max(...v.map(p=>p[1])), c.cota]; });
   B.camadas.crista.forEach(c => o += `<path d="${pth(c.p)}" fill="none" stroke="var(--muted)" stroke-width=".4" opacity=".7"/>`);
   vis.forEach(q => {
     const c = M[q], ag1 = ag.get(q), [cx, cy] = V(c.c);
@@ -656,6 +657,7 @@ function renderMapaReal(){
   // rótulos
   const caisLbl = V([553500, 8567820]);
   o += `<text x="${x0+6}" y="${y0+9}" font-size="5" fill="var(--muted)">CAIS SANTA DULCE DOS POBRES</text>`;
+  rotPlatos.forEach(([x,y,cota]) => o += `<text x="${(x+1).toFixed(1)}" y="${(y+5).toFixed(1)}" font-size="4" fill="var(--muted)">Platô ${cota} m</text>`);
   const sulC = V(M["6E"].c), norC = V(M["13G"].c);
   o += `</g>`;
   // seta do norte
@@ -789,7 +791,37 @@ const COLS = [
   ["ini","Início carga",c=>c.t.ini,fDH],["fim","Fim carga",c=>c.t.fim,fDH],["carga","Carga",c=>c.h.carga,fHr],["espera","Espera",c=>c.h.espera,fHr],
   ["sai","Saída",c=>c.t.sai,fDH],["des","Despejo",c=>c.t.des,fDH],["ret","Retorno",c=>c.t.ret,fDH],["total","Ciclo",c=>c.h.total,fHr],
   ["vol","Volume (m³)",c=>c.vol!=null?volDe(c):null,v=>fN(v)],["status","Situação",c=>c.status],
+  ["fonte","Fonte",c=>c.orig ? FONTE_NOME[c.orig.fonte] : null],
 ];
+const FONTE_NOME = {aferido:"Aferido", misto:"Aferido + produção", producao:"Só produção"};
+const esc = s => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;");
+function textoOrigem(c){
+  const o = c.orig; if (!o) return "";
+  return [o.rdo ? `RDO ${o.rdo}` : "", ...(o.notas||[]), o.obs ? `Obs. RDO: ${o.obs}` : "", ...(o.correcoes||[]).map(x=>"Correção: "+x)].filter(Boolean).join("\n");
+}
+function renderAfericao(){
+  const m = S.meta, card = $("#cardAfer");
+  if (!m || !m.ciclos) { card.style.display = "none"; return; }
+  card.style.display = "";
+  const cs = Object.entries(m.ciclos), cont = {aferido:0, misto:0, producao:0};
+  cs.forEach(([,v]) => cont[v.fonte]++);
+  const difs = m.divergencias || [], tempo = difs.filter(d => d.campo !== "Quadrantes"), quad = difs.filter(d => d.campo === "Quadrantes");
+  $("#aferSub").innerHTML = `Aferido pelo apontador com os RDOs até o ciclo ${m.aferidos_ate} (<i>${esc(m.fontes.aferido)}</i>); complementado pela produção (<i>${esc(m.fontes.producao)}</i>). O valor aferido prevalece; a produção só preenche o que falta.`;
+  const linhaFonte = (k, cor) => `<span><span class="dot" style="background:${cor}"></span>${FONTE_NOME[k]}: <b>${cont[k]}</b> ciclos</span>`;
+  const misto = cs.filter(([,v]) => v.fonte !== "aferido");
+  $("#aferCorpo").innerHTML = `<div class="legend" style="font-size:13px;color:var(--ink)">${linhaFonte("aferido","var(--s-norte)")}${linhaFonte("misto","var(--p-viagem)")}${linhaFonte("producao","var(--muted)")}</div>
+    <div class="grid2" style="margin:8px 0 0">
+      <div><h2 style="font-size:13px">Horários e dados corrigidos na aferição (${tempo.length})</h2>
+        <table class="ciclos"><tr><th>Ciclo</th><th>Campo</th><th>Produção</th><th>Aferido (usado)</th><th>Diferença</th></tr>
+        ${tempo.map(d=>`<tr><td>${d.ciclo}</td><td>${esc(d.campo)}</td><td>${esc(d.producao)}</td><td><b>${esc(d.aferido)}</b></td><td>${d.min!=null ? (d.min>0?"+":"")+fN(d.min)+" min" : "—"}</td></tr>`).join("")}</table></div>
+      <div><h2 style="font-size:13px">Ciclos não totalmente aferidos (${misto.length})</h2>
+        <table class="ciclos"><tr><th>Ciclo</th><th>Fonte</th><th>Observação</th></tr>
+        ${misto.map(([n,v])=>`<tr><td>${n}</td><td>${FONTE_NOME[v.fonte]}</td><td style="white-space:normal">${esc(v.notas.join("; "))}</td></tr>`).join("")}</table></div>
+    </div>
+    <details style="margin-top:8px"><summary style="cursor:pointer;font-size:13px">Quadrantes corrigidos/detalhados na aferição (${quad.length})</summary>
+      <table class="ciclos" style="margin-top:6px"><tr><th>Ciclo</th><th>Produção</th><th>Aferido (usado)</th></tr>
+      ${quad.map(d=>`<tr><td>${d.ciclo}</td><td>${esc(d.producao)}</td><td><b>${esc(d.aferido)}</b></td></tr>`).join("")}</table></details>`;
+}
 function renderTabela(cs){
   const {k,d} = S.sort, col = COLS.find(c=>c[0]===k);
   const ord = [...cs].sort((a,b)=>{ const x = col[2](a), y = col[2](b); if (x==null) return 1; if (y==null) return -1; return (x>y?1:x<y?-1:0)*d; });
@@ -799,6 +831,7 @@ function renderTabela(cs){
     if (cc[0]==="bat") t = `<span class="dot" style="background:var(${COR_BAT[v]||"--s-ts12"})"></span>${v}`;
     if (cc[0]==="vol" && c.estimado) t += ` <span class="tag warn" title="Volume não lançado na planilha">estimado</span>`;
     if (cc[0]==="status") t = `<span class="tag">${v}</span>` + (c.avisos.length ? ` <span class="tag warn" title="${c.avisos.join("\n").replace(/"/g,"'")}">⚠ conferir</span>` : "");
+    if (cc[0]==="fonte" && v) t = `<span class="tag${c.orig.fonte==="aferido"?"":" warn"}" title="${esc(textoOrigem(c))}">${v}${textoOrigem(c) ? " ⓘ" : ""}</span>`;
     return `<td>${t}</td>`;}).join("")}</tr>`).join("")}</tbody>`;
   $("#tab").querySelectorAll("th").forEach(th => th.onclick = () => { const kk = th.dataset.k; S.sort = {k:kk, d: S.sort.k===kk ? -S.sort.d : 1}; renderTabela(filtrados()); });
 }
@@ -845,7 +878,7 @@ $("#arquivo").onchange = async e => {
     const ws = wb.Sheets["DRAGAGEM"] || wb.Sheets[wb.SheetNames[0]];
     const linhas = XLSX.utils.sheet_to_json(ws, {header:1, raw:true, defval:null});
     const fonte = `${f.name} · carregado em ${new Date().toLocaleString("pt-BR")}`;
-    LS.set("dragagem.linhas", JSON.stringify({linhas, fonte}));
+    LS.set("dragagem.linhas", JSON.stringify({linhas, fonte, quando: Date.now()}));
     S.replay = null; carregarLinhas(linhas, fonte);
   } catch (err) { alert("Não foi possível ler a planilha: " + err.message); }
   e.target.value = "";
@@ -860,12 +893,14 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if
 function iniciarPadrao(){
   const p = window.DRAGAGEM_PADRAO;
   if (!p) { $("#fonte").textContent = "Sem dados — carregue a planilha Controle de Dragagem.xlsx"; return; }
-  S.replay = null; carregarLinhas(p.linhas, `${p.meta.arquivo} · modificado em ${p.meta.modificado}`);
+  S.replay = null; carregarLinhas(p.linhas, `${p.meta.arquivo} · gerado em ${p.meta.modificado}`, p.meta);
 }
 (function(){
   const t = LS.get("dragagem.tema"); if (t) document.documentElement.dataset.theme = t;
   const salvo = LS.get("dragagem.linhas");
-  if (salvo) { try { const o = JSON.parse(salvo); carregarLinhas(o.linhas, o.fonte); return; } catch(e) {} }
+  // planilha carregada à mão só vale se for mais nova que o consolidado do arquivo
+  if (salvo) { try { const o = JSON.parse(salvo), gerado = window.DRAGAGEM_PADRAO?.meta?.gerado_ms || 0;
+    if ((o.quando || 0) > gerado) { carregarLinhas(o.linhas, o.fonte); return; } LS.del("dragagem.linhas"); } catch(e) {} }
   iniciarPadrao();
 })();
 </script>
