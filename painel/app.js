@@ -201,14 +201,17 @@ function renderAlertas(){
 
 function media(a){ a = a.filter(v => v != null && !isNaN(v)); return a.length ? a.reduce((x,y)=>x+y,0)/a.length : null; }
 
-/* produtividade prevista: volume previsto ÷ duração da dragagem na baseline (operação 24 h, independe dos filtros) */
-function prodPrevista(){
+/* período da dragagem na baseline (cronograma completo na edição; resumo do Firebase na leitura) */
+function periodoBaseline(){
   const atv = ATV().filter(a => a.bl_ini != null && a.bl_fim != null), R = window.RESUMO_DRAGAGEM || {};
   const ini = atv.length ? Math.min(...atv.map(a => a.bl_ini)) : R.baseline_ini, fim = atv.length ? Math.max(...atv.map(a => a.bl_fim)) : R.baseline_fim;
-  if (ini == null || fim == null) return ["Produtividade prevista", "—", "sem cronograma"];
-  const dias = fim - ini + 1;
-  return ["Produtividade prevista", fN(VOLUME_PROJETO / dias) + " m³/dia", `baseline: ${fN(VOLUME_PROJETO)} m³ em ${dias} dias`, null,
-    `Volume previsto do cronograma dividido pela duração da dragagem na baseline (${fData(ini)} a ${fData(fim)}), operação 24 h.`];
+  return ini == null || fim == null ? null : { ini, fim, dias: fim - ini + 1 };
+}
+/* produtividade prevista: volume previsto ÷ duração da dragagem na baseline (operação 24 h, independe dos filtros) */
+function prodPrevista(B){
+  if (!B) return ["Produtividade prevista", "—", "sem cronograma"];
+  return ["Produtividade prevista", fN(VOLUME_PROJETO / B.dias) + " m³/dia", `baseline: ${B.dias} dias`, null,
+    `${fN(VOLUME_PROJETO)} m³ do cronograma ÷ ${B.dias} dias da baseline (${fData(B.ini)} a ${fData(B.fim)}), operação 24 h.`];
 }
 function renderKpis(cs){
   const comVol = cs.filter(c => c.vol != null);       // médias só com ciclos que já têm volume apontado
@@ -219,25 +222,46 @@ function renderKpis(cs){
   const tCarga = media(comVol.map(c=>c.h.carga)), tTot = media(comVol.map(c=>c.h.total));
   const todos = S.dados.ciclos.filter(c => c.vol != null && c.t.ini < S.ate + 1);
   const acuAj = todos.reduce((s,c)=>s+(c.volAj ?? 0),0), acuNom = todos.reduce((s,c)=>s+c.vol,0);
-  const acu = S.vol === "aj" ? acuAj : acuNom;
+  const aj = S.vol === "aj", acu = aj ? acuAj : acuNom;
   const pct = acu / VOLUME_PROJETO;
   const ritmo = comVol.length ? vol / dias : 0;
-  const resta = VOLUME_PROJETO - acu;
+  const resta = Math.max(0, VOLUME_PROJETO - acu);
   const prev = ritmo > 0 && !S.bacia && !S.bat && !S.cota ? J.fim + resta / ritmo : null;
+  const corte = Math.min(S.ate, S.max);
+
+  // avanço previsto na data de corte: baseline linear (mesma hipótese da produtividade prevista, 24 h/dia)
+  const B = periodoBaseline();
+  const pctPrev = B ? Math.min(1, Math.max(0, (corte + 1 - B.ini) / B.dias)) : null;
+  const dPP = pctPrev != null ? (pct - pctPrev) * 100 : null;
+
+  // ciclos restantes: volume que falta ÷ volume médio por ciclo (ajustado ou nominal)
+  const porCiclo = todos.length ? acu / todos.length : 0;
+  const cicRest = porCiclo > 0 ? Math.ceil(resta / porCiclo) : null;
+
   const k = [
-    ["Volume no período", fN(vol) + " m³", S.vol === "aj" ? `nominal ${fN(volNom)} m³` : `${comVol.length} cargas`, null,
-      S.vol === "aj" ? `Volume nominal × fator da batimetria (${fN((S.dados.cfg.fator||0)*100,1)}%).` : "Cargas de 1.200 m³."],
+    ["Volume no período", fN(vol) + " m³", aj ? `nominal ${fN(volNom)} m³` : `${comVol.length} cargas`, null,
+      aj ? `Volume nominal × fator da batimetria (${fN((S.dados.cfg.fator||0)*100,1)}%).` : "Cargas de 1.200 m³."],
     ["Ciclos", fN(cs.length), `${completos} completos · ${cs.length - completos} em andamento`],
     ["Produtividade", fN(ritmo) + " m³/dia", `${dias} dias · ${fN(comVol.length / dias,2)} ciclos/dia`, null,
       `Ciclos com volume apontado, de ${fData(J.ini)} a ${fData(J.fim)} (dias corridos; dias antes do 1º ciclo não contam).`],
-    prodPrevista(),
-    ["Carregamento médio", fHr(tCarga), tCarga ? `${fN(1200 * (S.vol==="aj" ? (S.dados.cfg.fator||1) : 1) / tCarga)} m³/h` : "—"],
-    ["Ciclo completo médio", fHr(tTot), "carga ao retorno"],
-    ["Avanço do projeto", fN(pct*100,1) + "%", `${fN(acu)} de ${fN(VOLUME_PROJETO)} m³`, pct,
-      `Volume ${S.vol === "aj" ? "ajustado" : "nominal"} acumulado até ${fData(Math.min(S.ate, S.max))} sobre o previsto no ${FONTE_PREVISTO}.`],
+    prodPrevista(B),
+    ["Ciclos restantes", cicRest != null ? "~" + fN(cicRest) : "—", porCiclo ? `${fN(porCiclo)} m³ por ciclo (${aj ? "ajustado" : "nominal"})` : "sem ciclos com volume", null,
+      porCiclo ? `${fN(resta)} m³ restantes ÷ ${fN(porCiclo)} m³ (média ${aj ? "ajustada" : "nominal"} de ${todos.length} ciclos até ${fData(corte)}).` : null],
     ["Previsão de término", prev ? fData(prev) : "—", prev ? "no ritmo do período" : (ritmo > 0 ? "sem filtros de bacia/batelão/cota" : "sem produção no período")],
+    ["Carregamento médio", fHr(tCarga), tCarga ? `${fN(1200 * (aj ? (S.dados.cfg.fator||1) : 1) / tCarga)} m³/h` : "—"],
+    ["Ciclo completo médio", fHr(tTot), "carga ao retorno"],
   ];
-  $("#kpis").innerHTML = k.map(([t,v,s,p,dica]) => `<div class="kpi"${dica ? ` title="${esc(dica)}"` : ""}><div class="t">${t}</div><div class="v">${v}</div><div class="s">${s}</div>${p!=null?`<div class="bar"><i style="width:${Math.min(100,p*100)}%"></i></div>`:""}</div>`).join("");
+  const tag = dPP == null ? "" : `<span class="dtag ${dPP >= 0 ? "pos" : "neg"}">${dPP >= 0 ? "+" : "−"}${fN(Math.abs(dPP),1)} p.p. ${dPP >= 0 ? "à frente" : "atrás"}</span>`;
+  const hero = `<div class="kpi hero" title="${esc(`Volume ${aj ? "ajustado" : "nominal"} acumulado até ${fData(corte)} sobre o previsto no ${FONTE_PREVISTO}.`
+      + (B ? ` Previsto: baseline linear de ${fData(B.ini)} a ${fData(B.fim)}.` : ""))}">
+    <div class="t">Avanço do projeto</div>
+    <div class="v">${fN(pct*100,1)}%<small>real</small></div>
+    <div class="s">${fN(acu)} de ${fN(VOLUME_PROJETO)} m³ · faltam ${fN(resta)} m³</div>
+    <div class="heroDelta">${pctPrev != null ? `<span>Previsto em ${fData(corte)}: <b>${fN(pctPrev*100,1)}%</b></span>${tag}` : `<span>sem cronograma para comparar</span>`}</div>
+    <div class="heroRef"><span><i class="lg"></i>real ${aj ? "(ajustado)" : "(nominal)"}</span>${pctPrev != null ? `<span><i class="mk"></i>previsto na baseline</span>` : ""}</div>
+    <div class="bar"><i style="width:${Math.min(100,pct*100)}%"></i>${pctPrev != null ? `<span class="prev" style="left:${pctPrev*100}%"></span>` : ""}</div>
+  </div>`;
+  $("#kpis").innerHTML = hero + k.map(([t,v,s,p,dica]) => `<div class="kpi"${dica ? ` title="${esc(dica)}"` : ""}><div class="t">${t}</div><div class="v">${v}</div><div class="s">${s}</div>${p!=null?`<div class="bar"><i style="width:${Math.min(100,p*100)}%"></i></div>`:""}</div>`).join("");
 }
 
 /* ============ Gráficos ============ */
