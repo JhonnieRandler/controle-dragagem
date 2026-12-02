@@ -57,7 +57,7 @@ header .src{color:var(--muted);font-size:12px}
 .btn.primary{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
 .btn.on{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
 main{padding:16px 20px 40px;max-width:1500px;margin:0 auto}
-@media (min-height:760px){.filters{position:sticky;top:0;z-index:5}}
+@media (min-height:760px) and (min-width:700px){.filters{position:sticky;top:0;z-index:5}}
 .filters{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:flex-end;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-bottom:14px}
 .filters label{display:flex;flex-direction:column;font-size:11px;color:var(--muted);gap:3px}
 .filters input,.filters select{font:inherit;font-size:13px;padding:5px 7px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
@@ -83,7 +83,19 @@ main{padding:16px 20px 40px;max-width:1500px;margin:0 auto}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:2px 0 6px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 #mapaWrap{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px}
-@media (max-width:980px){#mapaWrap{grid-template-columns:1fr}}
+@media (max-width:980px){#mapaWrap{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:600px){
+  header{padding:10px 14px} header h1{font-size:16px}
+  main{padding:12px 10px 32px}
+  .filters{padding:8px 10px;gap:8px 12px}
+  .filters label{min-width:0;max-width:100%}
+  .card{padding:10px}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .kpi{padding:8px 10px} .kpi .v{font-size:20px}
+  .mapctl,.mapctl .seg{flex-wrap:wrap;max-width:100%}
+  .replay{flex-wrap:wrap} #sliderLbl{min-width:0!important}
+  .chart{height:240px}
+}
 #mapa svg{width:100%;height:auto;display:block}
 #mapa .cel{cursor:pointer}
 #mapa .cel:hover rect{stroke:var(--ink);stroke-width:2}
@@ -106,6 +118,10 @@ table.ciclos tr:hover td{background:var(--chip)}
 .alertas summary{cursor:pointer;font-weight:600}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px}
 .nota{font-size:11px;color:var(--muted);margin-top:6px}
+.abas{display:flex;gap:4px;margin:0 0 14px;border-bottom:1px solid var(--line)}
+.abas button{border:0;border-bottom:3px solid transparent;background:none;color:var(--muted);font:inherit;font-size:14px;font-weight:600;padding:8px 12px;cursor:pointer;margin-bottom:-1px}
+.abas button.on{color:var(--ink);border-bottom-color:var(--brand)}
+.tela[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -142,7 +158,9 @@ table.ciclos tr:hover td{background:var(--chip)}
     <label>Data do ciclo <select id="fRef"><option value="ini">Início do carregamento</option><option value="fim">Fim do carregamento</option><option value="desc">Despejo</option></select></label>
   </section>
 
+  <nav class="abas" id="abas"><button data-t="painel" class="on">Painel</button><button data-t="dados">Ciclos e aferição</button></nav>
   <div id="alertas"></div>
+  <div class="tela" id="telaPainel">
   <section class="kpis" id="kpis"></section>
 
   <section class="card" style="margin-bottom:14px">
@@ -152,7 +170,7 @@ table.ciclos tr:hover td{background:var(--chip)}
         <div class="sub" id="mapaSub">Onde a dragagem ocorreu no período</div>
       </div>
       <div class="mapctl">
-        <div class="seg" id="mVista"><button data-v="real" class="on">Planta</button><button data-v="esq">Esquema</button></div>
+        
         <div class="seg" id="mMetrica"><button data-v="vol" class="on">Volume</button><button data-v="cic">Ciclos</button><button data-v="ult">Última dragagem</button><button data-v="cota">Cota</button></div>
         <div class="seg" id="mEscopo"><button data-v="per" class="on">No período</button><button data-v="acu">Acumulado</button></div>
       </div>
@@ -205,7 +223,7 @@ table.ciclos tr:hover td{background:var(--chip)}
       <div class="sub">Horas médias por fase do ciclo no período</div>
       <div class="legend" id="lgFases2"></div>
       <div class="chart" style="height:180px"><canvas id="cBat"></canvas></div>
-      <div id="tabBat" style="margin-top:8px"></div>
+      <div id="tabBat" style="margin-top:8px;overflow-x:auto"></div>
     </div>
     <div class="card">
       <h2>Tempo de carregamento</h2>
@@ -225,6 +243,8 @@ table.ciclos tr:hover td{background:var(--chip)}
     <div class="legend" id="lgFases3"></div>
     <div id="gantt"></div>
   </section>
+  </div>
+  <div class="tela" id="telaDados" hidden>
 
   <section class="card" id="cardAfer" style="margin-bottom:14px;display:none">
     <h2>Aferição dos dados</h2>
@@ -239,6 +259,7 @@ table.ciclos tr:hover td{background:var(--chip)}
     </div>
     <div class="tbl"><table class="ciclos" id="tab"></table></div>
   </section>
+  </div>
 </main>
 <div class="tip" id="tip"></div>
 
@@ -366,7 +387,7 @@ function interpretar(linhas){
 
 /* ============ Estado ============ */
 const S = {dados:null, fonte:"", de:null, ate:null, grupo:"dia", bacia:"", bat:"", cota:"", vol:"aj", ref:"ini",
-  mMet:"vol", mEsc:"per", mVista: window.MAPA_BASE ? "real" : "esq", sel:null, replay:null, sort:{k:"n", d:1}};
+  mMet:"vol", mEsc:"per", sel:null, replay:null, sort:{k:"n", d:1}};
 const charts = {};
 
 function carregarLinhas(linhas, fonte, meta){
@@ -612,25 +633,31 @@ function ligarCelulas(ag){
   });
 }
 function renderMapa(){
-  if (S.mVista === "real" && window.MAPA_BASE) renderMapaReal(); else renderMapaEsq();
+  if (window.MAPA_BASE) renderMapaReal();
+  else $("#mapa").innerHTML = `<div class="sub">Base do mapa (mapa_base.js) não encontrada.</div>`;
 }
 
 /* ---------- Planta georreferenciada ---------- */
 const distSeg = (p,a,b) => { const dx=b[0]-a[0], dy=b[1]-a[1], L=dx*dx+dy*dy||1e-9; let t=((p[0]-a[0])*dx+(p[1]-a[1])*dy)/L; t=Math.max(0,Math.min(1,t)); return Math.hypot(p[0]-a[0]-t*dx, p[1]-a[1]-t*dy); };
 const dentroPoli = (p,P) => { let d=false; for (let i=0,j=P.length-1;i<P.length;j=i++){ const [xi,yi]=P[i],[xj,yj]=P[j]; if ((yi>p[1])!==(yj>p[1]) && p[0] < (xj-xi)*(p[1]-yi)/(yj-yi)+xi) d=!d; } return d; };
-let celulasVisiveis = null;
+let celulasVisiveis = null, mapaVertical = null;
+addEventListener("resize", () => { clearTimeout(window._rz); window._rz = setTimeout(() => {
+  if (window.MAPA_BASE && (($("#mapa").clientWidth || innerWidth) < 560) !== mapaVertical) renderMapa(); }, 200); });
 function renderMapaReal(){
   const B = window.MAPA_BASE, M = B.malha;
   const a = B.angulo * Math.PI/180, nH = [Math.cos(a), Math.sin(a)], lH = [nH[1], -nH[0]];
   const O = M["4E"].c;
   // vista: x = ao longo do cais (norte à direita), y = afastando do cais (cais no topo)
-  const V = p => { const dx = p[0]-O[0], dy = p[1]-O[1]; return [-(dx*lH[0]+dy*lH[1]), dx*nH[0]+dy*nH[1]]; };
+  // em tela estreita (celular) a planta fica "em pé": norte para cima, cais à esquerda
+  const vert = mapaVertical = ($("#mapa").clientWidth || innerWidth) < 560;
+  const Vd = (dx, dy) => { const al = dx*lH[0]+dy*lH[1], af = dx*nH[0]+dy*nH[1]; return vert ? [af, al] : [-al, af]; };
+  const V = p => Vd(p[0]-O[0], p[1]-O[1]);
   const lim = S.replay != null ? S.de + S.replay + 1 : null, dia = S.replay != null ? S.de + S.replay : null;
   const ag = agregarCelulas(lim), {cores, nC, classe, legenda} = escalaMapa(ag, lim);
   const noDado = new Set(S.dados.ciclos.flatMap(c=>c.quads));
   if (!celulasVisiveis) {   // células perto dos platôs ou com registro
     const platos = B.camadas.plato.map(p=>p.p);
-    celulasVisiveis = new Set(Object.entries(M).filter(([q,c]) => platos.some(P => dentroPoli(c.c,P) || P.some((_,i)=> i && distSeg(c.c,P[i-1],P[i]) < 9))).map(([q])=>q));
+    celulasVisiveis = new Set(Object.entries(M).filter(([q,c]) => platos.some(P => dentroPoli(c.c,P) || P.some((_,i)=> i && distSeg(c.c,P[i-1],P[i]) < 3.5))).map(([q])=>q));
   }
   const vis = Object.keys(M).filter(q => celulasVisiveis.has(q) || noDado.has(q));
   // limites da vista
@@ -646,12 +673,13 @@ function renderMapaReal(){
   const rotPlatos = B.camadas.plato.map(c => { const v = c.p.slice(0,-1).map(V); return [Math.min(...v.map(p=>p[0])), Math.max(...v.map(p=>p[1])), c.cota]; });
   B.camadas.crista.forEach(c => o += `<path d="${pth(c.p)}" fill="none" stroke="var(--muted)" stroke-width=".4" opacity=".7"/>`);
   vis.forEach(q => {
-    const c = M[q], ag1 = ag.get(q), [cx, cy] = V(c.c);
+    const c = M[q], ag1 = ag.get(q), [cx, cy] = V(c.c), pv = c.p.map(V);
+    const rx0 = Math.min(...pv.map(p=>p[0]))+.35, rx1 = Math.max(...pv.map(p=>p[0]))-.35, ry0 = Math.min(...pv.map(p=>p[1]))+.35, ry1 = Math.max(...pv.map(p=>p[1]))-.35;
     const fill = ag1 ? cores[classe(ag1)] : "transparent";
     const hoje = dia != null && ag1 && ag1.ciclos.some(cc => Math.floor(refData(cc)) === dia);
     const sel = S.sel === q;
     const corTxt = ag1 ? (luz(fill) < 0.2 ? "#fff" : "#0b1a2e") : "var(--muted)";
-    o += `<g class="cel" data-q="${q}"><rect x="${(cx-4.6).toFixed(1)}" y="${(cy-4.6).toFixed(1)}" width="9.2" height="9.2" rx="1" fill="${fill}" stroke="${hoje||sel ? "var(--ink)" : "var(--cell-line)"}" stroke-width="${hoje||sel ? 1.2 : .4}"/>`
+    o += `<g class="cel" data-q="${q}"><rect x="${rx0.toFixed(2)}" y="${ry0.toFixed(2)}" width="${(rx1-rx0).toFixed(2)}" height="${(ry1-ry0).toFixed(2)}" rx=".8" fill="${fill}" stroke="${hoje||sel ? "var(--ink)" : "var(--cell-line)"}" stroke-width="${hoje||sel ? 1.2 : .4}"/>`
       + `<text x="${cx.toFixed(1)}" y="${(cy+1.4).toFixed(1)}" text-anchor="middle" font-size="3.6" fill="${corTxt}" pointer-events="none" ${ag1||noDado.has(q)?"":'opacity=".45"'}>${q}</text></g>`;
   });
   // rótulos
@@ -661,7 +689,7 @@ function renderMapaReal(){
   const sulC = V(M["6E"].c), norC = V(M["13G"].c);
   o += `</g>`;
   // seta do norte
-  const nv = [-(0*lH[0]+1*lH[1]), 0*nH[0]+1*nH[1]], ang = Math.atan2(nv[1], nv[0])*180/Math.PI + 90;
+  const nv = Vd(0, 1), ang = Math.atan2(nv[1], nv[0])*180/Math.PI + 90;
   o += `<g transform="translate(${x1-12},${y1-14}) rotate(${ang.toFixed(1)})"><path d="M0,-7 L3,4 L0,2 L-3,4Z" fill="var(--ink)"/><text y="-9" text-anchor="middle" font-size="5" fill="var(--ink)" transform="rotate(${(-ang).toFixed(1)} 0 -10)">N</text></g>`;
   // escala 20 m
   o += `<g transform="translate(${x0+8},${y1-8})"><line x1="0" x2="20" stroke="var(--ink)" stroke-width=".8"/><line x1="0" x2="0" y1="-1.5" y2="1.5" stroke="var(--ink)" stroke-width=".8"/><line x1="20" x2="20" y1="-1.5" y2="1.5" stroke="var(--ink)" stroke-width=".8"/><text x="10" y="-3" text-anchor="middle" font-size="4" fill="var(--ink)">20 m</text></g>`;
@@ -673,66 +701,11 @@ function renderMapaReal(){
   $("#mapa").innerHTML = `<svg viewBox="${x0} ${y0} ${x1-x0} ${y1-y0}" font-family="Segoe UI,Arial,sans-serif">${o}</svg>` + lgH;
   const met = {vol:"volume", cic:"nº de ciclos", ult:"data da última dragagem", cota:"cota mais profunda"}[S.mMet];
   $("#mapaSub").textContent = `Cor = ${met} · ${S.mEsc === "acu" ? "acumulado desde o início" : "somente no período"}${dia!=null ? " · até " + fData(dia) : ""} · ${ag.size} quadrantes com dragagem`;
-  $("#mapaNota").innerHTML = `Planta em coordenadas reais (UTM), a partir do desenho ${B.fonte.replace(".dxf","")} convertido. Células de 10 m. Malha Sul (1A–8I) georreferenciada pela planta da Náutica; malha Norte (9–17 × A–X) reconstruída no mesmo reticulado, encaixada nas bordas do platô Norte — <b>posição aproximada</b>. O volume de um ciclo com vários quadrantes é dividido igualmente entre eles.`
+  $("#mapaNota").innerHTML = `Planta em coordenadas reais (UTM), a partir do desenho ${B.fonte.replace(".dxf","")} convertido. Malhas encaixadas nos vértices dos platôs de projeto, na mesma divisão da planta da Náutica: Sul 4–8 × A–I sobre o platô -14, Sul 1–3 × A–F sobre o platô -8 e o talude vizinho; Norte (9–17 × A–X) dividida sobre o platô -15 — <b>posição aproximada</b> (rótulos ilegíveis na fonte). O volume de um ciclo com vários quadrantes é dividido igualmente entre eles.`
     + (naoLoc.length ? ` Quadrantes da planilha fora da malha: ${naoLoc.join(", ")}.` : "");
   ligarCelulas(ag);
 }
 
-function renderMapaEsq(){
-  const todasQ = new Map();       // todas as células conhecidas na planilha + bacia predominante
-  S.dados.ciclos.forEach(c => c.quads.forEach(q => { const o = todasQ.get(q) || {}; c.bacias.forEach(b => o[b]=(o[b]||0)+1); todasQ.set(q,o); }));
-  const pars = [...todasQ.keys()].map(q => ({r:+q.match(/\d+/)[0], c:q.match(/[A-Z]/)[0]}));
-  const rMax = Math.max(...pars.map(p=>p.r)), cMax = Math.max(...pars.map(p=>p.c.charCodeAt(0)));
-  const cols = []; for (let k = 65; k <= cMax; k++) cols.push(String.fromCharCode(k));
-  const rows = []; for (let r = rMax; r >= 1; r--) rows.push(r);
-  const lim = S.replay != null ? S.de + S.replay + 1 : null;
-  const ag = agregarCelulas(lim);
-  const dia = S.replay != null ? S.de + S.replay : null;
-  const cores = seqCores(), nC = cores.length;
-  const vals = [...ag.values()];
-  let classe, legenda;
-  if (S.mMet === "vol" || S.mMet === "cic") {
-    const k = S.mMet === "vol" ? "vol" : "cic", mx = Math.max(1, ...vals.map(v=>v[k]));
-    classe = o => Math.min(nC-1, Math.floor(o[k] / mx * nC));
-    legenda = cores.map((c,i) => [c, S.mMet === "vol" ? `${fN(i*mx/nC)}–${fN((i+1)*mx/nC)} m³` : `${fN(i*mx/nC,1)}–${fN((i+1)*mx/nC,1)}`]);
-  } else if (S.mMet === "ult") {
-    const fim = lim ?? S.ate + 1, ini = S.mEsc === "acu" ? S.min : S.de, span = Math.max(1, fim - ini);
-    classe = o => Math.min(nC-1, Math.floor((o.ult - ini) / span * nC));
-    legenda = cores.map((c,i) => [c, i === 0 ? "mais antiga" : i === nC-1 ? "mais recente" : ""]);
-  } else {
-    const cs = [...new Set(S.dados.ciclos.map(c=>c.cota).filter(v=>v!=null))].sort((a,b)=>b-a);
-    classe = o => Math.round((cs.indexOf(o.cota)+1) / cs.length * (nC-1));
-    legenda = cs.map(v => [cores[Math.round((cs.indexOf(v)+1)/cs.length*(nC-1))], `${v} m`]);
-  }
-  const W = 30, H = 26, L = 30, T = 22;
-  let o = "";
-  cols.forEach((c,i) => o += `<text x="${L + i*W + W/2}" y="${T-7}" text-anchor="middle" font-size="11" fill="var(--muted)">${c}</text>`);
-  rows.forEach((r,j) => {
-    o += `<text x="${L-6}" y="${T + j*H + H/2 + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${r}</text>`;
-    cols.forEach((c,i) => {
-      const q = r + c, a = ag.get(q), conhecida = todasQ.get(q);
-      const x = L + i*W, y = T + j*H;
-      let fill = "var(--cell-empty)", stroke = "var(--cell-line)", sw = 1, txt = "";
-      if (conhecida) { const b = Object.entries(conhecida).sort((p,q)=>q[1]-p[1])[0][0]; stroke = `var(${COR_BACIA[b]||"--cell-line"})`; sw = 1.5; }
-      if (a) { fill = cores[classe(a)]; }
-      const hoje = dia != null && a && a.ciclos.some(cc => Math.floor(refData(cc)) === dia);
-      const corTxt = a ? (luz(fill) < 0.2 ? "#fff" : "#0b1a2e") : "var(--muted)";
-      o += `<g class="cel" data-q="${q}"><rect x="${x+1}" y="${y+1}" width="${W-2}" height="${H-2}" rx="3" fill="${fill}" stroke="${hoje ? "var(--ink)" : stroke}" stroke-width="${hoje ? 2.5 : sw}" ${conhecida||a ? "" : 'opacity=".55"'}/>`
-        + (conhecida || a ? `<text x="${x+W/2}" y="${y+H/2+4}" text-anchor="middle" font-size="9.5" fill="${corTxt}" pointer-events="none">${q}</text>` : "") + `</g>`;
-    });
-  });
-  const wT = L + cols.length*W + 4, hT = T + rows.length*H + 4;
-  // legenda
-  let lgH = `<div class="legend" style="margin-top:8px">${legenda.map(([c,t])=>`<span><i style="background:${c}"></i>${t}</span>`).join("")}
-    <span><i style="background:var(--cell-empty);border:1.5px solid var(--s-norte)"></i>Bacia Norte</span>
-    <span><i style="background:var(--cell-empty);border:1.5px solid var(--s-sul)"></i>Bacia Sul</span>
-    ${dia!=null?'<span><i style="border:2.5px solid var(--ink)"></i>dragado no dia</span>':""}</div>`;
-  $("#mapa").innerHTML = `<svg viewBox="0 0 ${wT} ${hT}" font-family="Segoe UI,Arial,sans-serif">${o}</svg>` + lgH;
-  const met = {vol:"volume", cic:"nº de ciclos", ult:"data da última dragagem", cota:"cota mais profunda"}[S.mMet];
-  $("#mapaSub").textContent = `Cor = ${met} · ${S.mEsc === "acu" ? "acumulado desde o início" : "somente no período"}${dia!=null ? " · até " + fData(dia) : ""} · ${ag.size} quadrantes com dragagem`;
-  $("#mapaNota").textContent = "Esquema: linhas = número do quadrante, colunas = letra (ex.: 9O); não representa a posição real. O volume de um ciclo com vários quadrantes é dividido igualmente entre eles.";
-  ligarCelulas(ag);
-}
 function renderDetalhe(){
   const el = $("#detalhe");
   if (!S.sel) { el.innerHTML = `<div class="sub">Clique num quadrante para ver os ciclos.</div>` + resumoTop(); return; }
@@ -846,7 +819,16 @@ $("#btnCsv").onclick = () => {
 function seg(id, prop, cb){ $(id).querySelectorAll("button").forEach(b => b.onclick = () => {
   $(id).querySelectorAll("button").forEach(x=>x.classList.toggle("on", x===b)); S[prop] = b.dataset.v; (cb||render)(); }); }
 seg("#fGrupo","grupo"); seg("#fVol","vol");
-seg("#mMetrica","mMet", ()=>renderMapa()); seg("#mVista","mVista", ()=>renderMapa()); seg("#mEscopo","mEsc", ()=>{renderMapa(); renderDetalhe();});
+seg("#mMetrica","mMet", ()=>renderMapa()); seg("#mEscopo","mEsc", ()=>{renderMapa(); renderDetalhe();});
+function abrirTela(t){
+  if (t !== "dados") t = "painel";
+  $("#abas").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
+  $("#telaPainel").hidden = t !== "painel"; $("#telaDados").hidden = t !== "dados";
+  if (location.hash.slice(1) !== t) history.replaceState(null, "", t === "painel" ? location.pathname : "#dados");
+}
+$("#abas").querySelectorAll("button").forEach(b => b.onclick = () => { abrirTela(b.dataset.t); window.scrollTo({top:0}); });
+window.addEventListener("hashchange", () => abrirTela(location.hash.slice(1)));
+abrirTela(location.hash.slice(1));
 $("#fDe").onchange = e => { if (e.target.value) { S.de = iso2s(e.target.value); if (S.de > S.ate) S.ate = S.de; S.replay = null; render(); } };
 $("#fAte").onchange = e => { if (e.target.value) { S.ate = iso2s(e.target.value); if (S.ate < S.de) S.de = S.ate; S.replay = null; render(); } };
 $("#fBacia").onchange = e => { S.bacia = e.target.value; render(); };
