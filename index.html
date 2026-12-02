@@ -98,6 +98,11 @@ main{padding:16px 20px 40px;max-width:1500px;margin:0 auto}
 }
 #mapa svg{width:100%;height:auto;display:block}
 #mapa .cel{cursor:pointer}
+.mapaZoom{position:relative;overflow:hidden;border-radius:6px;user-select:none;-webkit-user-select:none}
+.zbtn{position:absolute;right:6px;top:6px;display:flex;flex-direction:column;gap:4px;align-items:center}
+.zbtn .btn{width:30px;height:30px;padding:0;font-size:17px;line-height:1;opacity:.92}
+.zbtn .btn:disabled{opacity:.4;cursor:default}
+#zNivel{font-size:11px;color:var(--muted)}
 #mapa .cel:hover rect{stroke:var(--ink);stroke-width:2}
 .mapctl{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
 .replay{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:12px;color:var(--muted)}
@@ -640,17 +645,71 @@ function renderMapa(){
 /* ---------- Planta georreferenciada ---------- */
 const distSeg = (p,a,b) => { const dx=b[0]-a[0], dy=b[1]-a[1], L=dx*dx+dy*dy||1e-9; let t=((p[0]-a[0])*dx+(p[1]-a[1])*dy)/L; t=Math.max(0,Math.min(1,t)); return Math.hypot(p[0]-a[0]-t*dx, p[1]-a[1]-t*dy); };
 const dentroPoli = (p,P) => { let d=false; for (let i=0,j=P.length-1;i<P.length;j=i++){ const [xi,yi]=P[i],[xj,yj]=P[j]; if ((yi>p[1])!==(yj>p[1]) && p[0] < (xj-xi)*(p[1]-yi)/(yj-yi)+xi) d=!d; } return d; };
-let celulasVisiveis = null, mapaVertical = null;
-addEventListener("resize", () => { clearTimeout(window._rz); window._rz = setTimeout(() => {
-  if (window.MAPA_BASE && (($("#mapa").clientWidth || innerWidth) < 560) !== mapaVertical) renderMapa(); }, 200); });
+let celulasVisiveis = null;
+
+/* Zoom/arraste da planta: o estado sobrevive às re-renderizações (filtros, replay) */
+const zoomMapa = {k:1, fx:.5, fy:.5};
+let mapaArrastou = false;
+function aplicarZoom(svg, b){
+  const z = zoomMapa, lim = v => Math.min(1 - .5/z.k, Math.max(.5/z.k, v));
+  z.fx = lim(z.fx); z.fy = lim(z.fy);
+  const w = b[2]/z.k, h = b[3]/z.k;
+  svg.setAttribute("viewBox", `${(b[0] + z.fx*b[2] - w/2).toFixed(2)} ${(b[1] + z.fy*b[3] - h/2).toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)}`);
+  svg.style.touchAction = z.k > 1 ? "none" : "pan-y pinch-zoom";
+  svg.style.cursor = z.k > 1 ? "grab" : "";
+  const n = $("#zNivel"); if (n) n.textContent = z.k > 1 ? `${z.k.toFixed(1).replace(".0","")}×` : "";
+  const r = $("#zReset"); if (r) r.disabled = z.k === 1;
+}
+function zoomEm(svg, b, fator, px = .5, py = .5){   // px,py: posição na vista atual (0–1)
+  const z = zoomMapa, k2 = Math.min(10, Math.max(1, z.k * fator));
+  const ux = z.fx - .5/z.k + px/z.k, uy = z.fy - .5/z.k + py/z.k;
+  z.fx = ux + (.5 - px)/k2; z.fy = uy + (.5 - py)/k2; z.k = k2;
+  aplicarZoom(svg, b);
+}
+function ligarZoom(svg, b){
+  aplicarZoom(svg, b);
+  const pos = e => { const r = svg.getBoundingClientRect(); return [(e.clientX - r.left)/r.width, (e.clientY - r.top)/r.height]; };
+  $("#zMais").onclick = () => zoomEm(svg, b, 1.6);
+  $("#zMenos").onclick = () => zoomEm(svg, b, 1/1.6);
+  $("#zReset").onclick = () => { zoomMapa.k = 1; aplicarZoom(svg, b); };
+  svg.addEventListener("wheel", e => {         // Ctrl + roda (ou pinça do touchpad); roda simples rola a página
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault(); zoomEm(svg, b, Math.exp(-e.deltaY / 300), ...pos(e));
+  }, {passive:false});
+  svg.addEventListener("dblclick", e => { e.preventDefault(); zoomEm(svg, b, 2, ...pos(e)); });
+  const pts = new Map(); let ini = null;
+  svg.addEventListener("pointerdown", e => {
+    pts.set(e.pointerId, [e.clientX, e.clientY]); mapaArrastou = false;
+    ini = {d: pts.size === 2 ? Math.hypot(...[...pts.values()].reduce((a,p)=>[a[0]-p[0], a[1]-p[1]])) : null, x: e.clientX, y: e.clientY};
+  });
+  svg.addEventListener("pointermove", e => {
+    if (!pts.has(e.pointerId)) return;
+    const ant = pts.get(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]);
+    const r = svg.getBoundingClientRect();
+    if (pts.size === 2) {                         // pinça
+      const [p1, p2] = [...pts.values()], d = Math.hypot(p1[0]-p2[0], p1[1]-p2[1]);
+      if (ini && ini.d) { zoomEm(svg, b, d / ini.d, ((p1[0]+p2[0])/2 - r.left)/r.width, ((p1[1]+p2[1])/2 - r.top)/r.height); ini.d = d; }
+      else ini = {d};
+      mapaArrastou = true; esconderTip(); return;
+    }
+    if (zoomMapa.k === 1) return;
+    if (!mapaArrastou && Math.hypot(e.clientX - ini.x, e.clientY - ini.y) < 5) return;
+    if (!mapaArrastou) svg.setPointerCapture(e.pointerId);
+    mapaArrastou = true; esconderTip(); svg.style.cursor = "grabbing";
+    zoomMapa.fx -= (e.clientX - ant[0]) / r.width / zoomMapa.k;
+    zoomMapa.fy -= (e.clientY - ant[1]) / r.height / zoomMapa.k;
+    aplicarZoom(svg, b);
+  });
+  const fim = e => { pts.delete(e.pointerId); if (pts.size < 2 && ini) ini.d = null; if (zoomMapa.k > 1) svg.style.cursor = "grab"; };
+  svg.addEventListener("pointerup", fim); svg.addEventListener("pointercancel", fim);
+  svg.addEventListener("click", e => { if (mapaArrastou) { e.stopPropagation(); mapaArrastou = false; } }, true);
+}
 function renderMapaReal(){
   const B = window.MAPA_BASE, M = B.malha;
   const a = B.angulo * Math.PI/180, nH = [Math.cos(a), Math.sin(a)], lH = [nH[1], -nH[0]];
   const O = M["4E"].c;
   // vista: x = ao longo do cais (norte à direita), y = afastando do cais (cais no topo)
-  // em tela estreita (celular) a planta fica "em pé": norte para cima, cais à esquerda
-  const vert = mapaVertical = ($("#mapa").clientWidth || innerWidth) < 560;
-  const Vd = (dx, dy) => { const al = dx*lH[0]+dy*lH[1], af = dx*nH[0]+dy*nH[1]; return vert ? [af, al] : [-al, af]; };
+  const Vd = (dx, dy) => [-(dx*lH[0]+dy*lH[1]), dx*nH[0]+dy*nH[1]];
   const V = p => Vd(p[0]-O[0], p[1]-O[1]);
   const lim = S.replay != null ? S.de + S.replay + 1 : null, dia = S.replay != null ? S.de + S.replay : null;
   const ag = agregarCelulas(lim), {cores, nC, classe, legenda} = escalaMapa(ag, lim);
@@ -698,7 +757,9 @@ function renderMapaReal(){
     <span><i style="background:var(--chip);border:1px dashed var(--muted)"></i>Platô de projeto</span>
     <span><i style="background:var(--cell-line)"></i>Cais</span>
     ${dia!=null?'<span><i style="border:2px solid var(--ink)"></i>dragado no dia</span>':""}</div>`;
-  $("#mapa").innerHTML = `<svg viewBox="${x0} ${y0} ${x1-x0} ${y1-y0}" font-family="Segoe UI,Arial,sans-serif">${o}</svg>` + lgH;
+  $("#mapa").innerHTML = `<div class="mapaZoom"><svg viewBox="${x0} ${y0} ${x1-x0} ${y1-y0}" font-family="Segoe UI,Arial,sans-serif">${o}</svg>
+    <div class="zbtn"><button class="btn" id="zMais" title="Aproximar" aria-label="Aproximar">+</button><button class="btn" id="zMenos" title="Afastar" aria-label="Afastar">−</button><button class="btn" id="zReset" title="Ver tudo" aria-label="Ver tudo">⤢</button><span id="zNivel"></span></div></div>` + lgH;
+  ligarZoom($("#mapa svg"), [x0, y0, x1-x0, y1-y0]);
   const met = {vol:"volume", cic:"nº de ciclos", ult:"data da última dragagem", cota:"cota mais profunda"}[S.mMet];
   $("#mapaSub").textContent = `Cor = ${met} · ${S.mEsc === "acu" ? "acumulado desde o início" : "somente no período"}${dia!=null ? " · até " + fData(dia) : ""} · ${ag.size} quadrantes com dragagem`;
   $("#mapaNota").innerHTML = `Planta em coordenadas reais (UTM), a partir do desenho ${B.fonte.replace(".dxf","")} convertido. Malhas encaixadas nos vértices dos platôs de projeto, na mesma divisão da planta da Náutica: Sul 4–8 × A–I sobre o platô -14, Sul 1–3 × A–F sobre o platô -8 e o talude vizinho; Norte (9–17 × A–X) dividida sobre o platô -15 — <b>posição aproximada</b> (rótulos ilegíveis na fonte). O volume de um ciclo com vários quadrantes é dividido igualmente entre eles.`
