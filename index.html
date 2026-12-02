@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Controle de Dragagem</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="dados_dragagem.js"></script>
+<script src="mapa_base.js"></script>
+<style>
+:root{
+  color-scheme: light;
+  --bg:#f4f6f8; --card:#ffffff; --ink:#191919; --muted:#666666; --line:#e2e6ea; --grid:#eef1f4;
+  --brand:#0f5c8c; --brand-ink:#fff; --chip:#eef3f7;
+  --s-ts12:#257de0; --s-ts13:#f47230;
+  --s-norte:#008a17; --s-sul:#6a4ce2;
+  --p-carga:#00b894; --p-espera:#b4bcc4; --p-viagem:#f2a600; --p-retorno:#ee7fac;
+  --target:#191919;
+  --cell-empty:#f0f2f4; --cell-line:#d3d9df;
+  --seq:#cce3fd,#9dc8f7,#6aabf1,#338ced,#2370cd,#1757ac,#0e3d7e;
+  --warn:#b45309; --warn-bg:#fff4e0;
+}
+@media (prefers-color-scheme: dark){
+  :root:where(:not([data-theme="light"])){
+    color-scheme: dark;
+    --bg:#111315; --card:#191919; --ink:#efefef; --muted:#9c9c9c; --line:#2d3136; --grid:#24272b;
+    --brand:#4a9fd8; --brand-ink:#0b1116; --chip:#23282d;
+    --s-ts12:#338ced; --s-ts13:#e76624;
+    --s-norte:#0aac23; --s-sul:#9887ef;
+    --p-carga:#00a888; --p-espera:#5c636a; --p-viagem:#d28e05; --p-retorno:#e24d8b;
+    --target:#efefef;
+    --cell-empty:#212427; --cell-line:#33383d;
+    --seq:#0e3d7e,#0f4a96,#1757ac,#1b64be,#2370cd,#338ced,#84b9f3;
+    --warn:#f2b45a; --warn-bg:#2e2412;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme: dark;
+  --bg:#111315; --card:#191919; --ink:#efefef; --muted:#9c9c9c; --line:#2d3136; --grid:#24272b;
+  --brand:#4a9fd8; --brand-ink:#0b1116; --chip:#23282d;
+  --s-ts12:#338ced; --s-ts13:#e76624;
+  --s-norte:#0aac23; --s-sul:#9887ef;
+  --p-carga:#00a888; --p-espera:#5c636a; --p-viagem:#d28e05; --p-retorno:#e24d8b;
+  --target:#efefef;
+  --cell-empty:#212427; --cell-line:#33383d;
+  --seq:#0e3d7e,#0f4a96,#1757ac,#1b64be,#2370cd,#338ced,#84b9f3;
+  --warn:#f2b45a; --warn-bg:#2e2412;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:14px 20px;background:var(--card);border-bottom:1px solid var(--line)}
+header h1{font-size:18px;margin:0}
+header .src{color:var(--muted);font-size:12px}
+.btn{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:6px;padding:6px 10px;cursor:pointer;font:inherit;font-size:13px}
+.btn:hover{border-color:var(--brand)}
+.btn.primary{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
+.btn.on{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
+main{padding:16px 20px 40px;max-width:1500px;margin:0 auto}
+@media (min-height:760px){.filters{position:sticky;top:0;z-index:5}}
+.filters{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:flex-end;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-bottom:14px}
+.filters label{display:flex;flex-direction:column;font-size:11px;color:var(--muted);gap:3px}
+.filters input,.filters select{font:inherit;font-size:13px;padding:5px 7px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+.seg{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{border:0;border-right:1px solid var(--line);background:var(--card);color:var(--ink);padding:5px 9px;cursor:pointer;font:inherit;font-size:13px}
+.seg button:last-child{border-right:0}
+.seg button.on{background:var(--brand);color:var(--brand-ink)}
+.presets{display:flex;gap:4px;flex-wrap:wrap}
+.presets .btn{padding:4px 8px;font-size:12px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;margin-bottom:14px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.kpi .t{font-size:12px;color:var(--muted)}
+.kpi .v{font-size:24px;font-weight:600;margin-top:2px;font-variant-numeric:tabular-nums}
+.kpi .s{font-size:12px;color:var(--muted)}
+.bar{height:6px;background:var(--grid);border-radius:3px;margin-top:6px;overflow:hidden}
+.bar>i{display:block;height:100%;background:var(--s-ts12);border-radius:3px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,560px),1fr));gap:14px;margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-width:0}
+.card h2{font-size:15px;margin:0 0 2px}
+.card .sub{font-size:12px;color:var(--muted);margin-bottom:8px}
+.card .head{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start}
+.chart{position:relative;height:280px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:2px 0 6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+#mapaWrap{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px}
+@media (max-width:980px){#mapaWrap{grid-template-columns:1fr}}
+#mapa svg{width:100%;height:auto;display:block}
+#mapa .cel{cursor:pointer}
+#mapa .cel:hover rect{stroke:var(--ink);stroke-width:2}
+.mapctl{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+.replay{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:12px;color:var(--muted)}
+.replay input[type=range]{flex:1}
+.det{font-size:13px;max-height:520px;overflow:auto}
+.det table{width:100%;border-collapse:collapse;font-size:12px}
+.det td,.det th{padding:3px 4px;border-bottom:1px solid var(--line);text-align:left}
+.tip{position:fixed;pointer-events:none;background:var(--card);color:var(--ink);border:1px solid var(--line);box-shadow:0 4px 14px rgba(0,0,0,.18);border-radius:6px;padding:6px 9px;font-size:12px;z-index:50;display:none;max-width:320px}
+#gantt svg{width:100%;display:block}
+.tbl{overflow:auto;max-height:520px}
+table.ciclos{border-collapse:collapse;width:100%;font-size:12px;font-variant-numeric:tabular-nums}
+table.ciclos th{position:sticky;top:0;background:var(--card);text-align:left;border-bottom:2px solid var(--line);padding:6px;cursor:pointer;white-space:nowrap}
+table.ciclos td{border-bottom:1px solid var(--line);padding:4px 6px;white-space:nowrap}
+table.ciclos tr:hover td{background:var(--chip)}
+.tag{display:inline-block;padding:1px 6px;border-radius:9px;font-size:11px;background:var(--chip)}
+.tag.warn{background:var(--warn-bg);color:var(--warn)}
+.alertas{background:var(--warn-bg);color:var(--warn);border-radius:8px;padding:8px 12px;font-size:12px;margin-bottom:14px}
+.alertas summary{cursor:pointer;font-weight:600}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px}
+.nota{font-size:11px;color:var(--muted);margin-top:6px}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Controle de Dragagem — Consórcio Santa Dulce</h1>
+    <div class="src" id="fonte">—</div>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <label class="btn primary" style="display:inline-block">Carregar planilha (.xlsx)
+      <input type="file" id="arquivo" accept=".xlsx,.xlsm,.xls" hidden></label>
+    <button class="btn" id="btnPadrao" title="Voltar aos dados do arquivo dados_dragagem.js">Dados padrão</button>
+    <button class="btn" id="btnTema">Tema</button>
+  </div>
+</header>
+<main>
+  <section class="filters" id="filtros">
+    <label>De <input type="date" id="fDe"></label>
+    <label>Até <input type="date" id="fAte"></label>
+    <label>Atalhos
+      <div class="presets">
+        <button class="btn" data-p="7">7 dias</button>
+        <button class="btn" data-p="15">15 dias</button>
+        <button class="btn" data-p="30">30 dias</button>
+        <button class="btn" data-p="mes">Mês atual</button>
+        <button class="btn" data-p="mesant">Mês anterior</button>
+        <button class="btn" data-p="tudo">Tudo</button>
+      </div></label>
+    <label>Agrupar por <div class="seg" id="fGrupo"><button data-v="dia" class="on">Dia</button><button data-v="semana">Semana</button><button data-v="mes">Mês</button></div></label>
+    <label>Bacia <select id="fBacia"><option value="">Todas</option></select></label>
+    <label>Batelão <select id="fBatelao"><option value="">Todos</option></select></label>
+    <label>Cota <select id="fCota"><option value="">Todas</option></select></label>
+    <label>Volume <div class="seg" id="fVol"><button data-v="aj" class="on">Ajustado</button><button data-v="nom">Nominal</button></div></label>
+    <label>Data do ciclo <select id="fRef"><option value="ini">Início do carregamento</option><option value="fim">Fim do carregamento</option><option value="desc">Despejo</option></select></label>
+  </section>
+
+  <div id="alertas"></div>
+  <section class="kpis" id="kpis"></section>
+
+  <section class="card" style="margin-bottom:14px">
+    <div class="head">
+      <div>
+        <h2>Mapa de quadrantes</h2>
+        <div class="sub" id="mapaSub">Onde a dragagem ocorreu no período</div>
+      </div>
+      <div class="mapctl">
+        <div class="seg" id="mVista"><button data-v="real" class="on">Planta</button><button data-v="esq">Esquema</button></div>
+        <div class="seg" id="mMetrica"><button data-v="vol" class="on">Volume</button><button data-v="cic">Ciclos</button><button data-v="ult">Última dragagem</button><button data-v="cota">Cota</button></div>
+        <div class="seg" id="mEscopo"><button data-v="per" class="on">No período</button><button data-v="acu">Acumulado</button></div>
+      </div>
+    </div>
+    <div id="mapaWrap">
+      <div>
+        <div id="mapa"></div>
+        <div class="replay">
+          <button class="btn" id="play">▶ Reproduzir</button>
+          <input type="range" id="slider" min="0" max="0" value="0">
+          <span id="sliderLbl" style="min-width:150px">—</span>
+        </div>
+      </div>
+      <div class="det" id="detalhe"><div class="sub">Clique num quadrante para ver os ciclos.</div></div>
+    </div>
+    <div class="nota" id="mapaNota"></div>
+  </section>
+
+  <section class="grid2">
+    <div class="card">
+      <h2>Volume dragado por período</h2>
+      <div class="sub" id="subVol">m³ por batelão</div>
+      <div class="legend"><span><i style="background:var(--s-ts12)"></i>TS12</span><span><i style="background:var(--s-ts13)"></i>TS13</span></div>
+      <div class="chart"><canvas id="cVol"></canvas></div>
+    </div>
+    <div class="card">
+      <h2>Volume acumulado × projeto</h2>
+      <div class="sub" id="subAcu">m³ acumulados desde o início da obra</div>
+      <div class="chart"><canvas id="cAcu"></canvas></div>
+    </div>
+    <div class="card">
+      <h2>Produtividade por período</h2>
+      <div class="sub">m³ por dia corrido no período (média do intervalo)</div>
+      <div class="chart"><canvas id="cProd"></canvas></div>
+    </div>
+    <div class="card">
+      <h2>Ciclos por período</h2>
+      <div class="sub">Quantidade de ciclos por bacia</div>
+      <div class="legend"><span><i style="background:var(--s-norte)"></i>Norte</span><span><i style="background:var(--s-sul)"></i>Sul</span></div>
+      <div class="chart"><canvas id="cCic"></canvas></div>
+    </div>
+    <div class="card">
+      <h2>Composição do tempo de ciclo</h2>
+      <div class="sub">Horas médias por ciclo, por período</div>
+      <div class="legend" id="lgFases"></div>
+      <div class="chart"><canvas id="cTempo"></canvas></div>
+    </div>
+    <div class="card">
+      <h2>Desempenho por batelão</h2>
+      <div class="sub">Horas médias por fase do ciclo no período</div>
+      <div class="legend" id="lgFases2"></div>
+      <div class="chart" style="height:180px"><canvas id="cBat"></canvas></div>
+      <div id="tabBat" style="margin-top:8px"></div>
+    </div>
+    <div class="card">
+      <h2>Tempo de carregamento</h2>
+      <div class="sub">Distribuição dos ciclos por duração do carregamento</div>
+      <div class="chart"><canvas id="cHist"></canvas></div>
+    </div>
+    <div class="card">
+      <h2>Volume por cota do platô</h2>
+      <div class="sub">m³ no período</div>
+      <div class="chart"><canvas id="cCota"></canvas></div>
+    </div>
+  </section>
+
+  <section class="card" style="margin-bottom:14px">
+    <h2>Linha do tempo dos batelões</h2>
+    <div class="sub">Cada barra é um ciclo: carregamento, espera, viagem até o despejo e retorno</div>
+    <div class="legend" id="lgFases3"></div>
+    <div id="gantt"></div>
+  </section>
+
+  <section class="card">
+    <div class="head">
+      <div><h2>Ciclos</h2><div class="sub" id="subTab"></div></div>
+      <button class="btn" id="btnCsv">Exportar CSV</button>
+    </div>
+    <div class="tbl"><table class="ciclos" id="tab"></table></div>
+  </section>
+</main>
+<div class="tip" id="tip"></div>
+
+<script>
+"use strict";
+/* ============ Constantes ============ */
+const VOLUME_PROJETO = 258000;   // m³ sem tolerância — memorial WS-F3-CON-ENG-GEN-DRA-MCA-00001-A
+const MEDICOES = [               // TABELA_ACOMPANHAMENTO_LH.pdf (01.HID.019_26)
+  {lh:"LH_01", data:"27/10/2026", dragado:25188.00, assoreado:2406.40, resultante:22781.60}
+];
+const FASES = [
+  {k:"carga",   n:"Carregamento",        c:"--p-carga"},
+  {k:"espera",  n:"Espera",              c:"--p-espera"},
+  {k:"viagem",  n:"Viagem e despejo",    c:"--p-viagem"},
+  {k:"retorno", n:"Retorno",             c:"--p-retorno"},
+];
+const COR_BAT = {TS12:"--s-ts12", TS13:"--s-ts13"};
+const COR_BACIA = {NORTE:"--s-norte", SUL:"--s-sul"};
+const $ = s => document.querySelector(s);
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const LS = {get(k){try{return localStorage.getItem(k)}catch(e){return null}}, set(k,v){try{localStorage.setItem(k,v)}catch(e){}}, del(k){try{localStorage.removeItem(k)}catch(e){}}};
+
+/* ============ Datas (tudo em número serial do Excel, em dias) ============ */
+const s2d = s => new Date(Math.round((s - 25569) * 864e5));
+const d2s = (y,m,d) => Date.UTC(y,m-1,d)/864e5 + 25569;
+const pad = n => String(n).padStart(2,"0");
+const fData = s => { const d = s2d(s); return `${pad(d.getUTCDate())}/${pad(d.getUTCMonth()+1)}/${d.getUTCFullYear()}`; };
+const fDataC = s => { const d = s2d(s); return `${pad(d.getUTCDate())}/${pad(d.getUTCMonth()+1)}`; };
+const fHora = s => { const m = Math.round((s % 1) * 1440) % 1440; return `${pad(Math.floor(m/60))}:${pad(m%60)}`; };
+const fDH = s => s == null ? "—" : `${fDataC(s)} ${fHora(s)}`;
+const fIso = s => { const d = s2d(s); return `${d.getUTCFullYear()}-${pad(d.getUTCMonth()+1)}-${pad(d.getUTCDate())}`; };
+const iso2s = v => { const [y,m,d] = v.split("-").map(Number); return d2s(y,m,d); };
+const MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
+const fN = (n,d=0) => n == null || isNaN(n) ? "—" : n.toLocaleString("pt-BR",{minimumFractionDigits:d,maximumFractionDigits:d});
+const fHr = h => { if (h == null || isNaN(h)) return "—"; const m = Math.round(h*60); return `${Math.floor(m/60)}h${pad(m%60)}`; };
+
+function lerData(v){
+  if (v == null || v === "") return null;
+  if (typeof v === "number") return Math.floor(v);
+  if (v instanceof Date) return d2s(v.getFullYear(), v.getMonth()+1, v.getDate());
+  const m = String(v).match(/(\d{1,2})\/+(\d{1,2})\/+(\d{2,4})/);
+  if (m) { let y = +m[3]; if (y < 100) y += 2000; return d2s(y, +m[2], +m[1]); }
+  return null;
+}
+function lerHora(v, avisos, rot){
+  if (v == null || v === "") return null;
+  if (typeof v === "number") {
+    if (v > 20000) return v % 1;     // célula com data + hora completas: vale o horário
+    if (v >= 1) avisos.push(`${rot}: hora acima de 24h (${fN(v*24,1)}h) — considerado só o horário`); return v % 1; }
+  if (v instanceof Date) return (v.getHours()*60 + v.getMinutes())/1440;
+  const m = String(v).match(/(\d{1,2}):(\d{2})/);
+  return m ? (+m[1]*60 + +m[2])/1440 : null;
+}
+
+/* ============ Quadrantes ============ */
+function lerQuadrantes(txt){
+  const out = new Set(), erros = [];
+  if (txt == null) return {lista:[], erros};
+  const norm = t => { t = t.trim().toUpperCase().replace(/\s+/g,"");
+    let m = t.match(/^(\d{1,2})([A-Z])$/); if (m) return {r:+m[1], c:m[2]};
+    m = t.match(/^([A-Z])(\d{1,2})$/); if (m) return {r:+m[2], c:m[1]};
+    return null; };
+  for (const parte of String(txt).split(/[\/;,]/)) {
+    if (!parte.trim()) continue;
+    const faixa = parte.split(/\s+-\s+|\s*–\s*|(?<=[A-Z])-(?=\d)/i);
+    if (faixa.length === 2) {
+      const a = norm(faixa[0]), b = norm(faixa[1]);
+      if (a && b) {
+        if (a.r === b.r) { const [x,y] = [a.c,b.c].sort(); for (let k=x.charCodeAt(0); k<=y.charCodeAt(0); k++) out.add(a.r + String.fromCharCode(k)); continue; }
+        if (a.c === b.c) { const [x,y] = [a.r,b.r].sort((p,q)=>p-q); for (let r=x; r<=y; r++) out.add(r + a.c); continue; }
+        out.add(a.r+a.c); out.add(b.r+b.c); continue;
+      }
+    }
+    const q = norm(parte);
+    if (q) out.add(q.r + q.c); else erros.push(parte.trim());
+  }
+  return {lista:[...out], erros};
+}
+
+/* ============ Leitura da planilha ============ */
+function interpretar(linhas){
+  const cfg = {batimetria:null, acumulado:null, fator:null};
+  for (const l of linhas.slice(0,8)) for (let i=0;i<l.length-1;i++) {
+    const t = typeof l[i] === "string" ? l[i].toLowerCase() : "";
+    if (t.includes("batimetria")) cfg.batimetria = +l[i+1]; cfg.batRot = cfg.batRot || (t.includes("batimetria") ? l[i].replace(/:$/,"") : null);
+    if (t.startsWith("acumulado")) cfg.acumulado = +l[i+1], cfg.acuRot = l[i].replace(/:$/,"");
+    if (t.includes("fator")) cfg.fator = +l[i+1];
+  }
+  if (!cfg.fator && cfg.batimetria && cfg.acumulado) cfg.fator = cfg.batimetria / cfg.acumulado;
+  let h = linhas.findIndex(l => l && l.some(c => typeof c === "string" && c.trim().toUpperCase() === "BACIA"));
+  const base = h >= 0 ? linhas[h].findIndex(c => typeof c === "string" && c.trim().toUpperCase() === "BACIA") : 1;
+  const ciclos = [];
+  for (let i = Math.max(h+1,0); i < linhas.length; i++) {
+    const l = linhas[i] || [], c = k => l[base + k];
+    const num = c(4);
+    if (typeof num !== "number" || !c(0) || typeof c(0) !== "string" || /CICLOS/i.test(c(0))) continue;
+    const av = [], rot = "";
+    const dIni = lerData(c(5)), hIni = lerHora(c(6), av, "Hora início carga");
+    const dFim = lerData(c(7)), hFim = lerHora(c(8), av, "Hora fim carga");
+    const dSai = lerData(c(10)), hSai = lerHora(c(11), av, "Hora saída");
+    const hDes = lerHora(c(12), av, "Hora despejo");
+    const dRet = lerData(c(13)), hRet = lerHora(c(14), av, "Hora retorno");
+    if (typeof c(13) === "string") av.push(`Data de retorno digitada como texto ("${c(13)}")`);
+    const t = {
+      ini: dIni != null && hIni != null ? dIni + hIni : null,
+      fim: dFim != null && hFim != null ? dFim + hFim : null,
+      sai: dSai != null && hSai != null ? dSai + hSai : null,
+      ret: dRet != null && hRet != null ? dRet + hRet : null,
+    };
+    t.des = t.sai != null && hDes != null ? Math.floor(t.sai) + hDes + (hDes < (t.sai % 1) ? 1 : 0) : null;
+    const dur = (a,b,n) => { if (a == null || b == null) return null; const h = (b-a)*24;
+      if (h < 0 || h > 72) { av.push(`${n}: ${fN(h,1)}h — fora do esperado, desconsiderado`); return null; } return h; };
+    const q = lerQuadrantes(c(1));
+    if (q.erros.length) av.push(`Quadrante não identificado: ${q.erros.join(", ")}`);
+    let vol = typeof c(17) === "number" ? c(17) : null, volAj = typeof c(18) === "number" ? c(18) : null, estimado = false;
+    if (vol == null && t.fim != null) { vol = 1200; volAj = cfg.fator ? 1200*cfg.fator : null; estimado = true;
+      if (t.ret != null) av.push("Ciclo completo sem volume lançado — estimado em 1.200 m³"); }
+    if (vol != null && volAj == null && cfg.fator) volAj = vol * cfg.fator;
+    const bacia = String(c(0)).trim().toUpperCase();
+    ciclos.push({
+      n:num, linha:i+1, bacia, bacias: bacia.split(/\s*\/\s*/),
+      quadTxt: c(1) == null ? "" : String(c(1)), quads:q.lista,
+      cota: typeof c(2) === "number" ? c(2) : null,
+      bat: String(c(3)||"").trim().toUpperCase(),
+      t, vol, volAj, estimado, avisos:av,
+      h: { carga:dur(t.ini,t.fim,"Carregamento"), espera:dur(t.fim,t.sai,"Espera"), viagem:dur(t.sai,t.des,"Viagem"),
+           retorno:dur(t.des,t.ret,"Retorno"), total:dur(t.ini,t.ret,"Ciclo total") },
+      status: t.ret != null ? "Completo" : t.sai != null ? "Em viagem" : t.fim != null ? "Carregado" : "Carregando",
+    });
+  }
+  return {cfg, ciclos};
+}
+
+/* ============ Estado ============ */
+const S = {dados:null, fonte:"", de:null, ate:null, grupo:"dia", bacia:"", bat:"", cota:"", vol:"aj", ref:"ini",
+  mMet:"vol", mEsc:"per", mVista: window.MAPA_BASE ? "real" : "esq", sel:null, replay:null, sort:{k:"n", d:1}};
+const charts = {};
+
+function carregarLinhas(linhas, fonte){
+  S.dados = interpretar(linhas);
+  S.fonte = fonte;
+  const cs = S.dados.ciclos, datas = cs.map(c => c.t.ini).filter(x => x != null);
+  S.min = Math.floor(Math.min(...datas)); S.max = Math.floor(Math.max(...cs.map(c => c.t.ret ?? c.t.sai ?? c.t.fim ?? c.t.ini).filter(x=>x!=null)));
+  S.de = S.min; S.ate = S.max;
+  const opts = (sel, vals, fmt=v=>v) => { const el = $(sel), atual = el.value; el.length = 1; vals.forEach(v => el.add(new Option(fmt(v), v))); el.value = vals.map(String).includes(atual) ? atual : ""; };
+  opts("#fBacia", [...new Set(cs.flatMap(c => c.bacias))].sort());
+  opts("#fBatelao", [...new Set(cs.map(c => c.bat))].sort());
+  opts("#fCota", [...new Set(cs.map(c => c.cota).filter(v=>v!=null))].sort((a,b)=>b-a), v => `${v} m`);
+  $("#fonte").textContent = fonte;
+  render();
+}
+
+/* ============ Filtros ============ */
+const refData = c => S.ref === "fim" ? (c.t.fim ?? c.t.ini) : S.ref === "desc" ? (c.t.des ?? c.t.fim ?? c.t.ini) : c.t.ini;
+const passaDim = c => (!S.bacia || c.bacias.includes(S.bacia)) && (!S.bat || c.bat === S.bat) && (!S.cota || String(c.cota) === S.cota);
+const noPeriodo = c => { const r = refData(c); return r != null && r >= S.de && r < S.ate + 1; };
+const volDe = c => S.vol === "aj" ? (c.volAj ?? 0) : (c.vol ?? 0);
+const filtrados = () => S.dados.ciclos.filter(c => passaDim(c) && noPeriodo(c));
+
+function chave(s){
+  const d = Math.floor(s);
+  if (S.grupo === "dia") return d;
+  if (S.grupo === "semana") return d - ((d - 2) % 7 + 7) % 7;      // segunda-feira
+  const x = s2d(d); return d2s(x.getUTCFullYear(), x.getUTCMonth()+1, 1);
+}
+function rotulo(k){
+  if (S.grupo === "dia") return fDataC(k);
+  if (S.grupo === "semana") return "sem " + fDataC(k);
+  const x = s2d(k); return `${MESES[x.getUTCMonth()]}/${String(x.getUTCFullYear()).slice(2)}`;
+}
+function baldes(){
+  const ks = []; let k = chave(S.de);
+  while (k <= S.ate) { ks.push(k); k = chave(S.grupo === "mes" ? (()=>{const x=s2d(k);return d2s(x.getUTCFullYear(), x.getUTCMonth()+2, 1);})() : k + (S.grupo === "dia" ? 1 : 7)); }
+  return ks;
+}
+const diasNoBalde = k => { const ini = Math.max(k, S.de); let fim;
+  if (S.grupo === "dia") fim = k; else if (S.grupo === "semana") fim = k + 6; else { const x = s2d(k); fim = d2s(x.getUTCFullYear(), x.getUTCMonth()+2, 1) - 1; }
+  fim = Math.min(fim, S.ate, S.max); return Math.max(1, fim - ini + 1); };
+
+/* ============ Render geral ============ */
+function render(){
+  if (!S.dados) return;
+  $("#fDe").value = fIso(S.de); $("#fAte").value = fIso(S.ate);
+  const cs = filtrados();
+  renderAlertas(); renderKpis(cs); renderCharts(cs); prepararReplay(); renderMapa(); renderDetalhe(); renderGantt(cs); renderTabela(cs);
+}
+
+function renderAlertas(){
+  const cs = S.dados.ciclos.filter(c => c.avisos.length);
+  $("#alertas").innerHTML = cs.length ? `<details class="alertas"><summary>⚠ ${cs.length} ciclo(s) com dados a conferir na planilha</summary>
+    <ul style="margin:6px 0 0;padding-left:18px">${cs.map(c => `<li>Ciclo ${c.n} (linha ${c.linha}): ${c.avisos.join("; ")}</li>`).join("")}</ul></details>` : "";
+}
+
+function media(a){ a = a.filter(v => v != null && !isNaN(v)); return a.length ? a.reduce((x,y)=>x+y,0)/a.length : null; }
+
+function renderKpis(cs){
+  const comVol = cs.filter(c => c.vol != null);
+  const vol = comVol.reduce((s,c)=>s+volDe(c),0);
+  const volNom = comVol.reduce((s,c)=>s+c.vol,0);
+  const dias = Math.max(1, Math.min(S.ate, S.max) - S.de + 1);
+  const completos = cs.filter(c => c.status === "Completo").length;
+  const tCarga = media(cs.map(c=>c.h.carga)), tTot = media(cs.map(c=>c.h.total));
+  const todos = S.dados.ciclos.filter(c => c.vol != null && c.t.ini < S.ate + 1);
+  const acuAj = todos.reduce((s,c)=>s+(c.volAj ?? 0),0), acuNom = todos.reduce((s,c)=>s+c.vol,0);
+  const acu = S.vol === "aj" ? acuAj : acuNom;
+  const pct = acu / VOLUME_PROJETO;
+  const ritmo = vol / dias;
+  const resta = VOLUME_PROJETO - acu;
+  const prev = ritmo > 0 && !S.bacia && !S.bat && !S.cota ? Math.min(S.ate, S.max) + resta / ritmo : null;
+  const tipo = S.vol === "aj" ? "ajustado" : "nominal";
+  const k = [
+    ["Volume no período", fN(vol) + " m³", S.vol === "aj" ? `nominal ${fN(volNom)} m³ · fator ${fN((S.dados.cfg.fator||0)*100,1)}%` : `${comVol.length} cargas de 1.200 m³`],
+    ["Ciclos", fN(cs.length), `${completos} completos · ${cs.length - completos} em andamento`],
+    ["Produtividade", fN(ritmo) + " m³/dia", `${fN(cs.length / dias,2)} ciclos/dia · ${dias} dias`],
+    ["Carregamento médio", fHr(tCarga), tCarga ? `${fN(1200 * (S.vol==="aj" ? (S.dados.cfg.fator||1) : 1) / tCarga)} m³/h de carga` : "—"],
+    ["Ciclo completo médio", fHr(tTot), "do início da carga ao retorno"],
+    ["Avanço do projeto", fN(pct*100,1) + "%", `${fN(acu)} de ${fN(VOLUME_PROJETO)} m³ (${tipo})`, pct],
+    ["Previsão de término", prev ? fData(prev) : "—", prev ? `no ritmo do período (${fN(ritmo)} m³/dia)` : (ritmo > 0 ? "remova filtros de bacia/batelão/cota" : "sem produção no período")],
+  ];
+  if (S.dados.cfg.batimetria) k.push(["Batimetria de referência", fN(S.dados.cfg.batimetria,1) + " m³", `${S.dados.cfg.batRot || "Resultado batimetria"} · LH_01 ${MEDICOES[0].data}: ${fN(MEDICOES[0].resultante,1)} m³`]);
+  $("#kpis").innerHTML = k.map(([t,v,s,p]) => `<div class="kpi"><div class="t">${t}</div><div class="v">${v}</div><div class="s">${s}</div>${p!=null?`<div class="bar"><i style="width:${Math.min(100,p*100)}%"></i></div>`:""}</div>`).join("");
+}
+
+/* ============ Gráficos ============ */
+function base(extra={}){
+  const ink = css("--muted"), grid = css("--grid");
+  return Object.assign({
+    responsive:true, maintainAspectRatio:false, animation:false,
+    interaction:{mode:"index", intersect:false},
+    plugins:{legend:{display:false}, tooltip:{callbacks:{}}},
+    scales:{
+      x:{grid:{display:false}, ticks:{color:ink, maxRotation:0, autoSkip:true}, border:{color:grid}},
+      y:{grid:{color:grid}, ticks:{color:ink, callback:v=>fN(v)}, border:{display:false}, beginAtZero:true},
+    },
+  }, extra);
+}
+function desenhar(id, cfg){
+  if (charts[id]) charts[id].destroy();
+  charts[id] = new Chart(document.getElementById(id), cfg);
+}
+const barra = (label, data, cor, stack) => ({label, data, backgroundColor:css(cor), borderRadius:{topLeft:4,topRight:4}, borderSkipped:"bottom", borderWidth:{top:2}, borderColor:css("--card"), stack, maxBarThickness:42});
+
+function renderCharts(cs){
+  Chart.defaults.font.family = '"Segoe UI",system-ui,sans-serif';
+  Chart.defaults.color = css("--muted");
+  Chart.defaults.plugins.legend.display = false;   // legendas em HTML acima de cada gráfico
+  const ks = baldes(), lbl = ks.map(rotulo), idx = new Map(ks.map((k,i)=>[k,i]));
+  const z = () => ks.map(()=>0);
+  const unid = S.vol === "aj" ? "m³ ajustados" : "m³ nominais";
+
+  // volume por batelão
+  const bats = [...new Set(S.dados.ciclos.map(c=>c.bat))].sort();
+  const vb = Object.fromEntries(bats.map(b=>[b,z()]));
+  cs.forEach(c => { const i = idx.get(chave(refData(c))); if (i!=null && c.vol!=null) vb[c.bat][i] += volDe(c); });
+  $("#subVol").textContent = `${unid} por batelão`;
+  desenhar("cVol", {type:"bar", data:{labels:lbl, datasets:bats.map(b=>barra(b, vb[b], COR_BAT[b]||"--s-ts12", "v"))},
+    options:base({plugins:{legend:{display:false}, tooltip:{callbacks:{label:x=>`${x.dataset.label}: ${fN(x.raw)} m³`, footer:t=>`Total: ${fN(t.reduce((s,x)=>s+x.raw,0))} m³`}}}, scales:{...base().scales, x:{...base().scales.x, stacked:true}, y:{...base().scales.y, stacked:true}}})});
+
+  // acumulado (toda a obra, com filtros de dimensão)
+  const todos = S.dados.ciclos.filter(c => passaDim(c) && c.vol != null && refData(c) != null).sort((a,b)=>refData(a)-refData(b));
+  const dias = []; for (let d = S.min; d <= S.max; d++) dias.push(d);
+  let soma = 0, j = 0; const acu = dias.map(d => { while (j < todos.length && refData(todos[j]) < d+1) soma += volDe(todos[j++]); return soma; });
+  const noPer = dias.map((d,i) => d >= S.de && d <= S.ate ? acu[i] : null);
+  const ds = [
+    {label:"Acumulado", data:acu, borderColor:css("--s-ts12"), backgroundColor:css("--s-ts12"), borderWidth:2, pointRadius:0, tension:0, order:2},
+    {label:"Período selecionado", data:noPer, borderColor:css("--s-ts12"), backgroundColor:css("--s-ts12")+"33", fill:"origin", borderWidth:0, pointRadius:0, order:3},
+  ];
+  const semFiltro = !S.bacia && !S.bat && !S.cota;
+  if (semFiltro) ds.push({label:`Projeto (${fN(VOLUME_PROJETO)} m³)`, data:dias.map(()=>VOLUME_PROJETO), borderColor:css("--target"), borderDash:[5,4], borderWidth:1, pointRadius:0, order:1});
+  $("#subAcu").textContent = `${unid} desde ${fData(S.min)}` + (semFiltro ? " · linha tracejada = volume de projeto" : " · filtros aplicados");
+  desenhar("cAcu", {type:"line", data:{labels:dias.map(fDataC), datasets:ds},
+    options:base({plugins:{legend:{display:false}, tooltip:{filter:x=>x.datasetIndex!==1, callbacks:{label:x=>`${x.dataset.label}: ${fN(x.raw)} m³`}}}})});
+
+  // produtividade m³/dia por balde
+  const prod = z(); cs.forEach(c => { const i = idx.get(chave(refData(c))); if (i!=null && c.vol!=null) prod[i] += volDe(c); });
+  const prodDia = prod.map((v,i)=> v / diasNoBalde(ks[i]));
+  const med = cs.length ? cs.reduce((s,c)=>s+(c.vol!=null?volDe(c):0),0) / Math.max(1, Math.min(S.ate,S.max)-S.de+1) : 0;
+  desenhar("cProd", {type:"bar", data:{labels:lbl, datasets:[
+      {...barra("m³/dia", prodDia, "--s-ts12"), order:2},
+      {type:"line", label:`Média do período (${fN(med)} m³/dia)`, data:ks.map(()=>med), borderColor:css("--target"), borderDash:[5,4], borderWidth:1, pointRadius:0, order:1}]},
+    options:base({plugins:{tooltip:{callbacks:{label:x=>`${x.dataset.label}: ${fN(x.raw)} m³/dia`}}}})});
+
+  // ciclos por bacia
+  const cb = {NORTE:z(), SUL:z()};
+  cs.forEach(c => { const i = idx.get(chave(refData(c))); if (i==null) return; c.bacias.forEach(b => { (cb[b] ||= z())[i] += 1 / c.bacias.length; }); });
+  desenhar("cCic", {type:"bar", data:{labels:lbl, datasets:Object.keys(cb).map(b=>barra(b==="NORTE"?"Norte":b==="SUL"?"Sul":b, cb[b], COR_BACIA[b]||"--s-norte", "c"))},
+    options:base({plugins:{tooltip:{callbacks:{label:x=>`${x.dataset.label}: ${fN(x.raw, x.raw%1?1:0)} ciclos`}}}, scales:{...base().scales, x:{...base().scales.x, stacked:true}, y:{...base().scales.y, stacked:true, ticks:{color:css("--muted"), precision:0}}}})});
+
+  // composição do tempo
+  const lg = FASES.map(f=>`<span><i style="background:var(${f.c})"></i>${f.n}</span>`).join("");
+  $("#lgFases").innerHTML = $("#lgFases2").innerHTML = $("#lgFases3").innerHTML = lg;
+  const grupos = ks.map(()=>[]); cs.forEach(c => { const i = idx.get(chave(refData(c))); if (i!=null && c.h.total!=null) grupos[i].push(c); });
+  desenhar("cTempo", {type:"bar", data:{labels:lbl, datasets:FASES.map(f=>barra(f.n, grupos.map(g=>media(g.map(c=>c.h[f.k])) ?? 0), f.c, "t"))},
+    options:base({plugins:{tooltip:{callbacks:{label:x=>`${x.dataset.label}: ${fHr(x.raw)}`, footer:t=>`Ciclo: ${fHr(t.reduce((s,x)=>s+x.raw,0))}`}}},
+      scales:{...base().scales, x:{...base().scales.x, stacked:true}, y:{...base().scales.y, stacked:true, ticks:{color:css("--muted"), callback:v=>v+"h"}}}})});
+
+  // por batelão (barras horizontais empilhadas)
+  const bb = bats.map(b => cs.filter(c=>c.bat===b && c.h.total!=null));
+  desenhar("cBat", {type:"bar", data:{labels:bats, datasets:FASES.map(f=>({...barra(f.n, bb.map(g=>media(g.map(c=>c.h[f.k])) ?? 0), f.c, "b"), borderRadius:0, borderWidth:{right:2}, borderSkipped:false, maxBarThickness:28}))},
+    options:base({indexAxis:"y", interaction:{mode:"index", axis:"y", intersect:false}, plugins:{tooltip:{callbacks:{label:x=>`${x.dataset.label}: ${fHr(x.raw)}`, footer:t=>`Ciclo: ${fHr(t.reduce((s,x)=>s+x.raw,0))}`}}},
+      scales:{x:{stacked:true, grid:{color:css("--grid")}, ticks:{color:css("--muted"), callback:v=>v+"h"}, border:{display:false}}, y:{stacked:true, grid:{display:false}, ticks:{color:css("--muted")}}}})});
+  $("#tabBat").innerHTML = `<table class="ciclos"><tr><th>Batelão</th><th>Ciclos</th><th>Volume (m³)</th><th>Carga média</th><th>Ciclo médio</th><th>m³/dia</th></tr>${bats.map(b=>{
+    const g = cs.filter(c=>c.bat===b), v = g.reduce((s,c)=>s+(c.vol!=null?volDe(c):0),0);
+    return `<tr><td><span class="dot" style="background:var(${COR_BAT[b]||"--s-ts12"})"></span>${b}</td><td>${g.length}</td><td>${fN(v)}</td><td>${fHr(media(g.map(c=>c.h.carga)))}</td><td>${fHr(media(g.map(c=>c.h.total)))}</td><td>${fN(v/Math.max(1,Math.min(S.ate,S.max)-S.de+1))}</td></tr>`;}).join("")}</table>`;
+
+  // histograma carregamento
+  const passo = 2, hs = cs.map(c=>c.h.carga).filter(v=>v!=null), maxH = Math.max(12, ...hs.map(h=>Math.ceil(h/passo)*passo));
+  const nb = maxH/passo, hist = Array(nb).fill(0); hs.forEach(h => hist[Math.min(nb-1, Math.floor(h/passo))]++);
+  desenhar("cHist", {type:"bar", data:{labels:hist.map((_,i)=>`${i*passo}–${(i+1)*passo}h`), datasets:[barra("Ciclos", hist, "--p-carga")]},
+    options:base({interaction:{mode:"index", intersect:false}, plugins:{tooltip:{callbacks:{label:x=>`${x.raw} ciclos`}}}, scales:{...base().scales, y:{...base().scales.y, ticks:{color:css("--muted"), precision:0}}}})});
+
+  // volume por cota
+  const cotas = [...new Set(S.dados.ciclos.map(c=>c.cota).filter(v=>v!=null))].sort((a,b)=>b-a);
+  const vc = cotas.map(k => cs.filter(c=>c.cota===k && c.vol!=null).reduce((s,c)=>s+volDe(c),0));
+  desenhar("cCota", {type:"bar", data:{labels:cotas.map(k=>`Platô ${k} m`), datasets:[{...barra("Volume", vc, "--s-ts12"), borderRadius:{topRight:4,bottomRight:4}, borderSkipped:"left", maxBarThickness:30}]},
+    options:base({indexAxis:"y", interaction:{mode:"index", axis:"y", intersect:false}, plugins:{tooltip:{callbacks:{label:x=>`${fN(x.raw)} m³ · ${cs.filter(c=>c.cota===cotas[x.dataIndex]).length} ciclos`}}},
+      scales:{x:{grid:{color:css("--grid")}, ticks:{color:css("--muted"), callback:v=>fN(v)}, border:{display:false}, beginAtZero:true}, y:{grid:{display:false}, ticks:{color:css("--muted")}}}})});
+}
+
+/* ============ Mapa ============ */
+const luz = hex => { const n = parseInt(hex.replace("#",""),16), f = v => { v /= 255; return v <= .03928 ? v/12.92 : ((v+.055)/1.055)**2.4; };
+  return .2126*f(n>>16&255) + .7152*f(n>>8&255) + .0722*f(n&255); };
+const seqCores = () => css("--seq").split(",").map(s=>s.trim());
+const tip = $("#tip");
+function mostrarTip(e, html){ tip.innerHTML = html; tip.style.display = "block";
+  const x = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8), y = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8);
+  tip.style.left = x + "px"; tip.style.top = y + "px"; }
+const esconderTip = () => tip.style.display = "none";
+
+function agregarCelulas(limiteAte){
+  // limiteAte: serial (exclusivo) para replay; escopo per = [de, ate], acu = [inicio, ate]
+  const fimE = limiteAte ?? S.ate + 1;
+  const ini = S.mEsc === "acu" ? -Infinity : S.de;
+  const m = new Map();
+  for (const c of S.dados.ciclos) {
+    if (!passaDim(c)) continue;
+    const r = refData(c); if (r == null || r < ini || r >= fimE) continue;
+    const n = c.quads.length || 1;
+    for (const q of c.quads) {
+      const o = m.get(q) || {q, vol:0, cic:0, ult:-Infinity, cota:0, ciclos:[], bacias:{}};
+      o.vol += (c.vol!=null ? volDe(c) : 0) / n; o.cic += 1; o.ult = Math.max(o.ult, r); o.cota = Math.min(o.cota, c.cota ?? 0);
+      o.ciclos.push(c); c.bacias.forEach(b => o.bacias[b] = (o.bacias[b]||0)+1);
+      m.set(q, o);
+    }
+  }
+  return m;
+}
+function prepararReplay(){
+  const sl = $("#slider"); const n = Math.floor(Math.min(S.ate,S.max)) - S.de;
+  sl.max = Math.max(0,n); if (S.replay == null) sl.value = sl.max; else sl.value = Math.min(+sl.value, sl.max);
+}
+/* escala de cor + legenda, comum às duas vistas */
+function escalaMapa(ag, lim){
+  const cores = seqCores(), nC = cores.length, vals = [...ag.values()];
+  let classe, legenda;
+  if (S.mMet === "vol" || S.mMet === "cic") {
+    const k = S.mMet === "vol" ? "vol" : "cic", mx = Math.max(1, ...vals.map(v=>v[k]));
+    classe = o => Math.min(nC-1, Math.floor(o[k] / mx * nC));
+    legenda = cores.map((c,i) => [c, S.mMet === "vol" ? `${fN(i*mx/nC)}–${fN((i+1)*mx/nC)} m³` : `${fN(i*mx/nC,1)}–${fN((i+1)*mx/nC,1)}`]);
+  } else if (S.mMet === "ult") {
+    const fim = lim ?? S.ate + 1, ini = S.mEsc === "acu" ? S.min : S.de, span = Math.max(1, fim - ini);
+    classe = o => Math.min(nC-1, Math.floor((o.ult - ini) / span * nC));
+    legenda = cores.map((c,i) => [c, i === 0 ? "mais antiga" : i === nC-1 ? "mais recente" : ""]);
+  } else {
+    const cs = [...new Set(S.dados.ciclos.map(c=>c.cota).filter(v=>v!=null))].sort((a,b)=>b-a);
+    classe = o => Math.round((cs.indexOf(o.cota)+1) / cs.length * (nC-1));
+    legenda = cs.map(v => [cores[Math.round((cs.indexOf(v)+1)/cs.length*(nC-1))], `${v} m`]);
+  }
+  return {cores, nC, classe, legenda};
+}
+function ligarCelulas(ag){
+  $("#mapa").querySelectorAll(".cel").forEach(g => {
+    const q = g.dataset.q, a = ag.get(q);
+    g.addEventListener("mousemove", e => mostrarTip(e, a ? `<b>${q}</b><br>${fN(a.vol)} m³ · ${a.cic} ciclo(s)<br>Última: ${fData(a.ult)}<br>Cota: ${a.cota} m` : `<b>${q}</b><br>sem dragagem ${S.mEsc==="acu"?"registrada":"no período"}`));
+    g.addEventListener("mouseleave", esconderTip);
+    g.addEventListener("click", () => { S.sel = q; esconderTip(); renderMapa(); renderDetalhe(); });
+  });
+}
+function renderMapa(){
+  if (S.mVista === "real" && window.MAPA_BASE) renderMapaReal(); else renderMapaEsq();
+}
+
+/* ---------- Planta georreferenciada ---------- */
+const distSeg = (p,a,b) => { const dx=b[0]-a[0], dy=b[1]-a[1], L=dx*dx+dy*dy||1e-9; let t=((p[0]-a[0])*dx+(p[1]-a[1])*dy)/L; t=Math.max(0,Math.min(1,t)); return Math.hypot(p[0]-a[0]-t*dx, p[1]-a[1]-t*dy); };
+const dentroPoli = (p,P) => { let d=false; for (let i=0,j=P.length-1;i<P.length;j=i++){ const [xi,yi]=P[i],[xj,yj]=P[j]; if ((yi>p[1])!==(yj>p[1]) && p[0] < (xj-xi)*(p[1]-yi)/(yj-yi)+xi) d=!d; } return d; };
+let celulasVisiveis = null;
+function renderMapaReal(){
+  const B = window.MAPA_BASE, M = B.malha;
+  const a = B.angulo * Math.PI/180, nH = [Math.cos(a), Math.sin(a)], lH = [nH[1], -nH[0]];
+  const O = M["4E"].c;
+  // vista: x = ao longo do cais (norte à direita), y = afastando do cais (cais no topo)
+  const V = p => { const dx = p[0]-O[0], dy = p[1]-O[1]; return [-(dx*lH[0]+dy*lH[1]), dx*nH[0]+dy*nH[1]]; };
+  const lim = S.replay != null ? S.de + S.replay + 1 : null, dia = S.replay != null ? S.de + S.replay : null;
+  const ag = agregarCelulas(lim), {cores, nC, classe, legenda} = escalaMapa(ag, lim);
+  const noDado = new Set(S.dados.ciclos.flatMap(c=>c.quads));
+  if (!celulasVisiveis) {   // células perto dos platôs ou com registro
+    const platos = B.camadas.plato.map(p=>p.p);
+    celulasVisiveis = new Set(Object.entries(M).filter(([q,c]) => platos.some(P => dentroPoli(c.c,P) || P.some((_,i)=> i && distSeg(c.c,P[i-1],P[i]) < 9))).map(([q])=>q));
+  }
+  const vis = Object.keys(M).filter(q => celulasVisiveis.has(q) || noDado.has(q));
+  // limites da vista
+  const todos = [...vis.flatMap(q => M[q].p), ...B.camadas.plato.flatMap(p=>p.p)].map(V);
+  let x0 = Math.min(...todos.map(p=>p[0]))-14, x1 = Math.max(...todos.map(p=>p[0]))+14;
+  let y0 = Math.min(...todos.map(p=>p[1]))-30, y1 = Math.max(...todos.map(p=>p[1]))+14;
+  const pth = (pts, fechar) => pts.map((p,i)=>{ const [x,y]=V(p); return `${i?"L":"M"}${x.toFixed(1)},${y.toFixed(1)}`; }).join("") + (fechar ? "Z" : "");
+  let o = `<defs><clipPath id="vp"><rect x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}"/></clipPath></defs><g clip-path="url(#vp)">`;
+  o += `<rect x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" fill="var(--card)"/>`;
+  B.camadas.curvas.forEach(c => o += `<path d="${pth(c.p)}" fill="none" stroke="var(--grid)" stroke-width=".5"/>`);
+  B.camadas.cais.forEach(c => o += `<path d="${pth(c.p,true)}" fill="var(--cell-line)" opacity=".7"/>`);
+  B.camadas.plato.forEach(c => o += `<path d="${pth(c.p,true)}" fill="var(--chip)" stroke="var(--muted)" stroke-width=".6" stroke-dasharray="3 2"/>`);
+  B.camadas.crista.forEach(c => o += `<path d="${pth(c.p)}" fill="none" stroke="var(--muted)" stroke-width=".4" opacity=".7"/>`);
+  vis.forEach(q => {
+    const c = M[q], ag1 = ag.get(q), [cx, cy] = V(c.c);
+    const fill = ag1 ? cores[classe(ag1)] : "transparent";
+    const hoje = dia != null && ag1 && ag1.ciclos.some(cc => Math.floor(refData(cc)) === dia);
+    const sel = S.sel === q;
+    const corTxt = ag1 ? (luz(fill) < 0.2 ? "#fff" : "#0b1a2e") : "var(--muted)";
+    o += `<g class="cel" data-q="${q}"><rect x="${(cx-4.6).toFixed(1)}" y="${(cy-4.6).toFixed(1)}" width="9.2" height="9.2" rx="1" fill="${fill}" stroke="${hoje||sel ? "var(--ink)" : "var(--cell-line)"}" stroke-width="${hoje||sel ? 1.2 : .4}"/>`
+      + `<text x="${cx.toFixed(1)}" y="${(cy+1.4).toFixed(1)}" text-anchor="middle" font-size="3.6" fill="${corTxt}" pointer-events="none" ${ag1||noDado.has(q)?"":'opacity=".45"'}>${q}</text></g>`;
+  });
+  // rótulos
+  const caisLbl = V([553500, 8567820]);
+  o += `<text x="${x0+6}" y="${y0+9}" font-size="5" fill="var(--muted)">CAIS SANTA DULCE DOS POBRES</text>`;
+  const sulC = V(M["6E"].c), norC = V(M["13G"].c);
+  o += `</g>`;
+  // seta do norte
+  const nv = [-(0*lH[0]+1*lH[1]), 0*nH[0]+1*nH[1]], ang = Math.atan2(nv[1], nv[0])*180/Math.PI + 90;
+  o += `<g transform="translate(${x1-12},${y1-14}) rotate(${ang.toFixed(1)})"><path d="M0,-7 L3,4 L0,2 L-3,4Z" fill="var(--ink)"/><text y="-9" text-anchor="middle" font-size="5" fill="var(--ink)" transform="rotate(${(-ang).toFixed(1)} 0 -10)">N</text></g>`;
+  // escala 20 m
+  o += `<g transform="translate(${x0+8},${y1-8})"><line x1="0" x2="20" stroke="var(--ink)" stroke-width=".8"/><line x1="0" x2="0" y1="-1.5" y2="1.5" stroke="var(--ink)" stroke-width=".8"/><line x1="20" x2="20" y1="-1.5" y2="1.5" stroke="var(--ink)" stroke-width=".8"/><text x="10" y="-3" text-anchor="middle" font-size="4" fill="var(--ink)">20 m</text></g>`;
+  const naoLoc = [...noDado].filter(q => !M[q]);
+  const lgH = `<div class="legend" style="margin-top:8px">${legenda.map(([c,t])=>`<span><i style="background:${c}"></i>${t}</span>`).join("")}
+    <span><i style="background:var(--chip);border:1px dashed var(--muted)"></i>Platô de projeto</span>
+    <span><i style="background:var(--cell-line)"></i>Cais</span>
+    ${dia!=null?'<span><i style="border:2px solid var(--ink)"></i>dragado no dia</span>':""}</div>`;
+  $("#mapa").innerHTML = `<svg viewBox="${x0} ${y0} ${x1-x0} ${y1-y0}" font-family="Segoe UI,Arial,sans-serif">${o}</svg>` + lgH;
+  const met = {vol:"volume", cic:"nº de ciclos", ult:"data da última dragagem", cota:"cota mais profunda"}[S.mMet];
+  $("#mapaSub").textContent = `Cor = ${met} · ${S.mEsc === "acu" ? "acumulado desde o início" : "somente no período"}${dia!=null ? " · até " + fData(dia) : ""} · ${ag.size} quadrantes com dragagem`;
+  $("#mapaNota").innerHTML = `Planta em coordenadas reais (UTM), a partir do desenho ${B.fonte.replace(".dxf","")} convertido. Células de 10 m. Malha Sul (1A–8I) georreferenciada pela planta da Náutica; malha Norte (9–17 × A–X) reconstruída no mesmo reticulado, encaixada nas bordas do platô Norte — <b>posição aproximada</b>. O volume de um ciclo com vários quadrantes é dividido igualmente entre eles.`
+    + (naoLoc.length ? ` Quadrantes da planilha fora da malha: ${naoLoc.join(", ")}.` : "");
+  ligarCelulas(ag);
+}
+
+function renderMapaEsq(){
+  const todasQ = new Map();       // todas as células conhecidas na planilha + bacia predominante
+  S.dados.ciclos.forEach(c => c.quads.forEach(q => { const o = todasQ.get(q) || {}; c.bacias.forEach(b => o[b]=(o[b]||0)+1); todasQ.set(q,o); }));
+  const pars = [...todasQ.keys()].map(q => ({r:+q.match(/\d+/)[0], c:q.match(/[A-Z]/)[0]}));
+  const rMax = Math.max(...pars.map(p=>p.r)), cMax = Math.max(...pars.map(p=>p.c.charCodeAt(0)));
+  const cols = []; for (let k = 65; k <= cMax; k++) cols.push(String.fromCharCode(k));
+  const rows = []; for (let r = rMax; r >= 1; r--) rows.push(r);
+  const lim = S.replay != null ? S.de + S.replay + 1 : null;
+  const ag = agregarCelulas(lim);
+  const dia = S.replay != null ? S.de + S.replay : null;
+  const cores = seqCores(), nC = cores.length;
+  const vals = [...ag.values()];
+  let classe, legenda;
+  if (S.mMet === "vol" || S.mMet === "cic") {
+    const k = S.mMet === "vol" ? "vol" : "cic", mx = Math.max(1, ...vals.map(v=>v[k]));
+    classe = o => Math.min(nC-1, Math.floor(o[k] / mx * nC));
+    legenda = cores.map((c,i) => [c, S.mMet === "vol" ? `${fN(i*mx/nC)}–${fN((i+1)*mx/nC)} m³` : `${fN(i*mx/nC,1)}–${fN((i+1)*mx/nC,1)}`]);
+  } else if (S.mMet === "ult") {
+    const fim = lim ?? S.ate + 1, ini = S.mEsc === "acu" ? S.min : S.de, span = Math.max(1, fim - ini);
+    classe = o => Math.min(nC-1, Math.floor((o.ult - ini) / span * nC));
+    legenda = cores.map((c,i) => [c, i === 0 ? "mais antiga" : i === nC-1 ? "mais recente" : ""]);
+  } else {
+    const cs = [...new Set(S.dados.ciclos.map(c=>c.cota).filter(v=>v!=null))].sort((a,b)=>b-a);
+    classe = o => Math.round((cs.indexOf(o.cota)+1) / cs.length * (nC-1));
+    legenda = cs.map(v => [cores[Math.round((cs.indexOf(v)+1)/cs.length*(nC-1))], `${v} m`]);
+  }
+  const W = 30, H = 26, L = 30, T = 22;
+  let o = "";
+  cols.forEach((c,i) => o += `<text x="${L + i*W + W/2}" y="${T-7}" text-anchor="middle" font-size="11" fill="var(--muted)">${c}</text>`);
+  rows.forEach((r,j) => {
+    o += `<text x="${L-6}" y="${T + j*H + H/2 + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${r}</text>`;
+    cols.forEach((c,i) => {
+      const q = r + c, a = ag.get(q), conhecida = todasQ.get(q);
+      const x = L + i*W, y = T + j*H;
+      let fill = "var(--cell-empty)", stroke = "var(--cell-line)", sw = 1, txt = "";
+      if (conhecida) { const b = Object.entries(conhecida).sort((p,q)=>q[1]-p[1])[0][0]; stroke = `var(${COR_BACIA[b]||"--cell-line"})`; sw = 1.5; }
+      if (a) { fill = cores[classe(a)]; }
+      const hoje = dia != null && a && a.ciclos.some(cc => Math.floor(refData(cc)) === dia);
+      const corTxt = a ? (luz(fill) < 0.2 ? "#fff" : "#0b1a2e") : "var(--muted)";
+      o += `<g class="cel" data-q="${q}"><rect x="${x+1}" y="${y+1}" width="${W-2}" height="${H-2}" rx="3" fill="${fill}" stroke="${hoje ? "var(--ink)" : stroke}" stroke-width="${hoje ? 2.5 : sw}" ${conhecida||a ? "" : 'opacity=".55"'}/>`
+        + (conhecida || a ? `<text x="${x+W/2}" y="${y+H/2+4}" text-anchor="middle" font-size="9.5" fill="${corTxt}" pointer-events="none">${q}</text>` : "") + `</g>`;
+    });
+  });
+  const wT = L + cols.length*W + 4, hT = T + rows.length*H + 4;
+  // legenda
+  let lgH = `<div class="legend" style="margin-top:8px">${legenda.map(([c,t])=>`<span><i style="background:${c}"></i>${t}</span>`).join("")}
+    <span><i style="background:var(--cell-empty);border:1.5px solid var(--s-norte)"></i>Bacia Norte</span>
+    <span><i style="background:var(--cell-empty);border:1.5px solid var(--s-sul)"></i>Bacia Sul</span>
+    ${dia!=null?'<span><i style="border:2.5px solid var(--ink)"></i>dragado no dia</span>':""}</div>`;
+  $("#mapa").innerHTML = `<svg viewBox="0 0 ${wT} ${hT}" font-family="Segoe UI,Arial,sans-serif">${o}</svg>` + lgH;
+  const met = {vol:"volume", cic:"nº de ciclos", ult:"data da última dragagem", cota:"cota mais profunda"}[S.mMet];
+  $("#mapaSub").textContent = `Cor = ${met} · ${S.mEsc === "acu" ? "acumulado desde o início" : "somente no período"}${dia!=null ? " · até " + fData(dia) : ""} · ${ag.size} quadrantes com dragagem`;
+  $("#mapaNota").textContent = "Esquema: linhas = número do quadrante, colunas = letra (ex.: 9O); não representa a posição real. O volume de um ciclo com vários quadrantes é dividido igualmente entre eles.";
+  ligarCelulas(ag);
+}
+function renderDetalhe(){
+  const el = $("#detalhe");
+  if (!S.sel) { el.innerHTML = `<div class="sub">Clique num quadrante para ver os ciclos.</div>` + resumoTop(); return; }
+  const cs = S.dados.ciclos.filter(c => c.quads.includes(S.sel)).sort((a,b)=>refData(a)-refData(b));
+  const vol = cs.reduce((s,c)=>s+(c.vol!=null?volDe(c):0)/(c.quads.length||1),0);
+  el.innerHTML = `<div class="head"><h2>Quadrante ${S.sel}</h2><button class="btn" id="limpaSel">×</button></div>
+    <div class="sub">${cs.length} ciclo(s) na obra · ${fN(vol)} m³ (rateado) · cotas ${[...new Set(cs.map(c=>c.cota))].join(", ")} m</div>
+    <table><tr><th>Ciclo</th><th>Data</th><th>Bat.</th><th>Cota</th><th>Quadrantes</th></tr>
+    ${cs.map(c=>`<tr style="${noPeriodo(c)?"":"opacity:.5"}"><td>${c.n}</td><td>${fDataC(refData(c))}</td><td>${c.bat}</td><td>${c.cota}</td><td>${c.quadTxt}</td></tr>`).join("")}</table>
+    <div class="nota">Esmaecidos: fora do período selecionado.</div>`;
+  $("#limpaSel").onclick = () => { S.sel = null; renderDetalhe(); };
+}
+function resumoTop(){
+  const ag = [...agregarCelulas().values()].sort((a,b)=>b.vol-a.vol).slice(0,12);
+  if (!ag.length) return "";
+  return `<h2 style="margin-top:6px">Quadrantes com mais volume</h2><table><tr><th>Quadrante</th><th>m³</th><th>Ciclos</th><th>Última</th></tr>
+    ${ag.map(a=>`<tr><td>${a.q}</td><td>${fN(a.vol)}</td><td>${a.cic}</td><td>${fDataC(a.ult)}</td></tr>`).join("")}</table>`;
+}
+
+/* ============ Gantt ============ */
+function renderGantt(cs){
+  const bats = [...new Set(S.dados.ciclos.map(c=>c.bat))].sort();
+  const ini = S.de, fim = Math.min(S.ate, S.max) + 1, span = fim - ini;
+  const larg = Math.max(900, Math.min(4000, span * 60)), L = 60, lane = 34, T = 22;
+  const x = s => L + (s - ini) / span * (larg - L - 10);
+  let o = "";
+  const passoDias = span > 60 ? 7 : span > 20 ? 2 : 1;
+  for (let d = ini; d <= fim; d++) {
+    if ((d - ini) % passoDias === 0) o += `<line x1="${x(d)}" x2="${x(d)}" y1="${T-4}" y2="${T + bats.length*lane}" stroke="var(--grid)"/><text x="${x(d)+2}" y="${T-8}" font-size="10" fill="var(--muted)">${fDataC(d)}</text>`;
+  }
+  bats.forEach((b,i) => {
+    const y = T + i*lane + 6;
+    o += `<text x="${L-8}" y="${y+15}" text-anchor="end" font-size="12" fill="var(--ink)">${b}</text>`;
+    cs.filter(c=>c.bat===b).forEach(c => {
+      const pts = [["carga",c.t.ini,c.t.fim],["espera",c.t.fim,c.t.sai],["viagem",c.t.sai,c.t.des],["retorno",c.t.des,c.t.ret]];
+      pts.forEach(([k,a,z]) => { if (a==null || z==null || z<a || z-a>3) return;
+        const f = FASES.find(f=>f.k===k), x1 = Math.max(L, x(a)), x2 = Math.min(larg-10, x(z)); if (x2 <= x1) return;
+        o += `<rect class="gseg" data-n="${c.n}" x="${x1}" y="${y}" width="${Math.max(1, x2-x1-1)}" height="20" rx="2" fill="var(${f.c})"><title></title></rect>`; });
+      if (c.t.ini != null && c.t.fim == null) o += `<rect x="${x(c.t.ini)}" y="${y}" width="6" height="20" fill="var(--p-carga)" opacity=".5"/>`;
+      if (c.t.ini != null && x(c.t.ini) > L) o += `<text x="${x(c.t.ini)+2}" y="${y+14}" font-size="10" fill="#fff" pointer-events="none">${(c.h.carga ?? 0) / 24 / span * (larg-L) > 18 ? c.n : ""}</text>`;
+    });
+  });
+  const h = T + bats.length*lane + 8;
+  $("#gantt").innerHTML = `<div style="overflow-x:auto"><svg viewBox="0 0 ${larg} ${h}" style="min-width:${Math.min(larg,1400)}px" font-family="Segoe UI,Arial,sans-serif">${o}</svg></div>`;
+  const porN = new Map(S.dados.ciclos.map(c=>[String(c.n),c]));
+  $("#gantt").querySelectorAll(".gseg").forEach(r => {
+    const c = porN.get(r.dataset.n);
+    r.addEventListener("mousemove", e => mostrarTip(e, `<b>Ciclo ${c.n}</b> · ${c.bat} · ${c.bacia}<br>Quadrantes: ${c.quadTxt}<br>Carga: ${fDH(c.t.ini)} → ${fDH(c.t.fim)} (${fHr(c.h.carga)})<br>Saída ${fDH(c.t.sai)} · Despejo ${fDH(c.t.des)}<br>Retorno ${fDH(c.t.ret)} · Ciclo ${fHr(c.h.total)}`));
+    r.addEventListener("mouseleave", esconderTip);
+  });
+}
+
+/* ============ Tabela ============ */
+const COLS = [
+  ["n","Ciclo",c=>c.n],["bacia","Bacia",c=>c.bacia],["quadTxt","Quadrantes",c=>c.quadTxt],["cota","Cota",c=>c.cota],["bat","Batelão",c=>c.bat],
+  ["ini","Início carga",c=>c.t.ini,fDH],["fim","Fim carga",c=>c.t.fim,fDH],["carga","Carga",c=>c.h.carga,fHr],["espera","Espera",c=>c.h.espera,fHr],
+  ["sai","Saída",c=>c.t.sai,fDH],["des","Despejo",c=>c.t.des,fDH],["ret","Retorno",c=>c.t.ret,fDH],["total","Ciclo",c=>c.h.total,fHr],
+  ["vol","Volume (m³)",c=>c.vol!=null?volDe(c):null,v=>fN(v)],["status","Situação",c=>c.status],
+];
+function renderTabela(cs){
+  const {k,d} = S.sort, col = COLS.find(c=>c[0]===k);
+  const ord = [...cs].sort((a,b)=>{ const x = col[2](a), y = col[2](b); if (x==null) return 1; if (y==null) return -1; return (x>y?1:x<y?-1:0)*d; });
+  $("#subTab").textContent = `${cs.length} ciclos no período · clique no cabeçalho para ordenar`;
+  $("#tab").innerHTML = `<thead><tr>${COLS.map(c=>`<th data-k="${c[0]}">${c[1]}${c[0]===k?(d>0?" ▲":" ▼"):""}</th>`).join("")}</tr></thead><tbody>${ord.map(c=>`<tr>${COLS.map(cc=>{
+    const v = cc[2](c); let t = v==null ? "—" : cc[3] ? cc[3](v) : v;
+    if (cc[0]==="bat") t = `<span class="dot" style="background:var(${COR_BAT[v]||"--s-ts12"})"></span>${v}`;
+    if (cc[0]==="vol" && c.estimado) t += ` <span class="tag warn" title="Volume não lançado na planilha">estimado</span>`;
+    if (cc[0]==="status") t = `<span class="tag">${v}</span>` + (c.avisos.length ? ` <span class="tag warn" title="${c.avisos.join("\n").replace(/"/g,"'")}">⚠ conferir</span>` : "");
+    return `<td>${t}</td>`;}).join("")}</tr>`).join("")}</tbody>`;
+  $("#tab").querySelectorAll("th").forEach(th => th.onclick = () => { const kk = th.dataset.k; S.sort = {k:kk, d: S.sort.k===kk ? -S.sort.d : 1}; renderTabela(filtrados()); });
+}
+$("#btnCsv").onclick = () => {
+  const cs = filtrados(), sep = ";";
+  const linhas = [COLS.map(c=>c[1]).join(sep), ...cs.map(c => COLS.map(cc => { const v = cc[2](c); return v==null ? "" : cc[3] && cc[0]!=="vol" ? cc[3](v) : typeof v === "number" ? String(v).replace(".",",") : `"${String(v).replace(/"/g,'""')}"`; }).join(sep))];
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + linhas.join("\r\n")], {type:"text/csv"}));
+  a.download = `ciclos_dragagem_${fIso(S.de)}_a_${fIso(S.ate)}.csv`; a.click();
+};
+
+/* ============ Eventos ============ */
+function seg(id, prop, cb){ $(id).querySelectorAll("button").forEach(b => b.onclick = () => {
+  $(id).querySelectorAll("button").forEach(x=>x.classList.toggle("on", x===b)); S[prop] = b.dataset.v; (cb||render)(); }); }
+seg("#fGrupo","grupo"); seg("#fVol","vol");
+seg("#mMetrica","mMet", ()=>renderMapa()); seg("#mVista","mVista", ()=>renderMapa()); seg("#mEscopo","mEsc", ()=>{renderMapa(); renderDetalhe();});
+$("#fDe").onchange = e => { if (e.target.value) { S.de = iso2s(e.target.value); if (S.de > S.ate) S.ate = S.de; S.replay = null; render(); } };
+$("#fAte").onchange = e => { if (e.target.value) { S.ate = iso2s(e.target.value); if (S.ate < S.de) S.de = S.ate; S.replay = null; render(); } };
+$("#fBacia").onchange = e => { S.bacia = e.target.value; render(); };
+$("#fBatelao").onchange = e => { S.bat = e.target.value; render(); };
+$("#fCota").onchange = e => { S.cota = e.target.value; render(); };
+$("#fRef").onchange = e => { S.ref = e.target.value; render(); };
+document.querySelectorAll(".presets .btn").forEach(b => b.onclick = () => {
+  const p = b.dataset.p, fimDados = S.max;
+  if (p === "tudo") { S.de = S.min; S.ate = S.max; }
+  else if (p === "mes" || p === "mesant") { const x = s2d(fimDados); const m = x.getUTCMonth() + (p === "mes" ? 1 : 0);
+    S.de = d2s(x.getUTCFullYear(), m, 1); S.ate = Math.min(d2s(x.getUTCFullYear(), m+1, 1) - 1, S.max); if (S.de < S.min) S.de = S.min; }
+  else { S.ate = fimDados; S.de = Math.max(S.min, fimDados - (+p) + 1); }
+  if (p === "30" || p === "tudo") { /* mantém agrupamento */ }
+  S.replay = null; render();
+});
+$("#slider").oninput = e => { S.replay = +e.target.value; $("#sliderLbl").textContent = "Até " + fData(S.de + S.replay); renderMapa(); };
+let timer = null;
+$("#play").onclick = () => {
+  if (timer) { clearInterval(timer); timer = null; $("#play").textContent = "▶ Reproduzir"; return; }
+  const sl = $("#slider"); if (+sl.value >= +sl.max) sl.value = 0;
+  $("#play").textContent = "❚❚ Pausar";
+  timer = setInterval(() => { S.replay = +sl.value; $("#sliderLbl").textContent = "Até " + fData(S.de + S.replay); renderMapa();
+    if (+sl.value >= +sl.max) { clearInterval(timer); timer = null; $("#play").textContent = "▶ Reproduzir"; } else sl.value = +sl.value + 1; }, 450);
+};
+$("#arquivo").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const wb = XLSX.read(await f.arrayBuffer(), {type:"array"});
+    const ws = wb.Sheets["DRAGAGEM"] || wb.Sheets[wb.SheetNames[0]];
+    const linhas = XLSX.utils.sheet_to_json(ws, {header:1, raw:true, defval:null});
+    const fonte = `${f.name} · carregado em ${new Date().toLocaleString("pt-BR")}`;
+    LS.set("dragagem.linhas", JSON.stringify({linhas, fonte}));
+    S.replay = null; carregarLinhas(linhas, fonte);
+  } catch (err) { alert("Não foi possível ler a planilha: " + err.message); }
+  e.target.value = "";
+};
+$("#btnPadrao").onclick = () => { LS.del("dragagem.linhas"); iniciarPadrao(); };
+$("#btnTema").onclick = () => {
+  const el = document.documentElement, escuro = el.dataset.theme ? el.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  el.dataset.theme = escuro ? "light" : "dark"; LS.set("dragagem.tema", el.dataset.theme); render();
+};
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (!document.documentElement.dataset.theme) render(); });
+
+function iniciarPadrao(){
+  const p = window.DRAGAGEM_PADRAO;
+  if (!p) { $("#fonte").textContent = "Sem dados — carregue a planilha Controle de Dragagem.xlsx"; return; }
+  S.replay = null; carregarLinhas(p.linhas, `${p.meta.arquivo} · modificado em ${p.meta.modificado}`);
+}
+(function(){
+  const t = LS.get("dragagem.tema"); if (t) document.documentElement.dataset.theme = t;
+  const salvo = LS.get("dragagem.linhas");
+  if (salvo) { try { const o = JSON.parse(salvo); carregarLinhas(o.linhas, o.fonte); return; } catch(e) {} }
+  iniciarPadrao();
+})();
+</script>
+</body>
+</html>

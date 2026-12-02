@@ -1,0 +1,168 @@
+"""Gera mapa_base.js (geometria real, coordenadas UTM SIRGAS 2000 24S) para o painel de dragagem.
+
+Fontes:
+- DXF convertido (ODA File Converter) de WS-F3-CON-ENG-GEN-DRA-DWG-00001-A.dwg
+  (Projeto Executivo / 03. DRAGAGEM): cais, platôs, crista dos taludes, vértices PCOORDENADA.
+- Malha de quadrantes: georreferenciada a partir da planta da Náutica
+  (imagem na planilha WS-F3 - CSD - CICLO DA DRAGAEM - NÁUTICA - R01.xlsx),
+  usando a quadrícula UTM de 100 m e os vértices dos platôs como controle.
+  Células de 10 m, girada -18,2° (alinhada ao cais).
+
+Uso: python gerar_mapa_base.py "<caminho do DXF convertido>"
+"""
+import json
+import math
+import os
+import sys
+
+import ezdxf
+from ezdxf import disassemble
+
+# ---------------- Malha de quadrantes ----------------
+ANG = math.radians(-18.2)                       # direção dos números (afastando do cais)
+N_HAT = (math.cos(ANG), math.sin(ANG))
+L_HAT = (N_HAT[1], -N_HAT[0])                   # direção das letras (ao longo do cais, para o sul)
+O = (553542.9, 8567799.4)                       # centro do quadrante 4E (malha Sul)
+CEL = 10.0
+LETRAS = "ABCDEFGHIJKLMNOPQRSTUVWX"
+
+# Cada bloco: números, letras, e a fórmula (u, v) no reticulado de referência (u=4,v=4 -> 4E)
+BLOCOS = [
+    {"id": "sul",   "nome": "Sul (platô principal)", "nums": range(4, 9),  "letras": "ABCDEFGHI", "u0": 0.0,  "v0": 0.0,   "aprox": False},
+    {"id": "sul5",  "nome": "Sul (platô -5)",        "nums": range(1, 4),  "letras": "ABCDEF",    "u0": 7.93, "v0": 3.67,  "aprox": False},
+    {"id": "norte", "nome": "Norte",                 "nums": range(9, 18), "letras": LETRAS,      "u0": -5.0, "v0": -24.0, "aprox": True},
+]
+
+
+def centro(u, v):
+    return (O[0] + (u - 4) * CEL * N_HAT[0] + (v - 4) * CEL * L_HAT[0],
+            O[1] + (u - 4) * CEL * N_HAT[1] + (v - 4) * CEL * L_HAT[1])
+
+
+def celula(u, v):
+    cx, cy = centro(u, v)
+    h = CEL / 2
+    cantos = []
+    for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+        cantos.append((round(cx + a * h * N_HAT[0] + b * h * L_HAT[0], 2), round(cy + a * h * N_HAT[1] + b * h * L_HAT[1], 2)))
+    return (round(cx, 2), round(cy, 2)), cantos
+
+
+def malha():
+    out = {}
+    for b in BLOCOS:
+        for n in b["nums"]:
+            for i, l in enumerate(b["letras"]):
+                u = n + b["u0"]
+                v = i + b["v0"]
+                c, p = celula(u, v)
+                out[f"{n}{l}"] = {"c": c, "p": p, "bloco": b["id"]}
+    return out
+
+
+# ---------------- Geometria do DXF ----------------
+X0, X1, Y0, Y1 = 553400, 553800, 8567640, 8568160
+
+
+def simplificar(pts, tol=0.6):
+    """Douglas-Peucker simples."""
+    if len(pts) < 3:
+        return pts
+    (x1, y1), (x2, y2) = pts[0], pts[-1]
+    dx, dy = x2 - x1, y2 - y1
+    L = math.hypot(dx, dy) or 1e-9
+    dmax, imax = 0, 0
+    for i in range(1, len(pts) - 1):
+        d = abs(dy * pts[i][0] - dx * pts[i][1] + x2 * y1 - y2 * x1) / L
+        if d > dmax:
+            dmax, imax = d, i
+    if dmax > tol:
+        return simplificar(pts[: imax + 1], tol)[:-1] + simplificar(pts[imax:], tol)
+    return [pts[0], pts[-1]]
+
+
+def pontos(e):
+    t = e.dxftype()
+    if t == "LWPOLYLINE":
+        return [[(p[0], p[1]) for p in e.get_points("xy")]]
+    if t == "POLYLINE":
+        return [[(v.dxf.location.x, v.dxf.location.y) for v in e.vertices]]
+    if t == "HATCH":
+        r = []
+        for p in e.paths:
+            v = getattr(p, "vertices", None)
+            if v:
+                r.append([(x[0], x[1]) for x in v])
+        return r
+    return []
+
+
+def dentro(q):
+    xs = [a for a, _ in q]
+    ys = [b for _, b in q]
+    return not (max(xs) < X0 or min(xs) > X1 or max(ys) < Y0 or min(ys) > Y1)
+
+
+def main():
+    dxf = sys.argv[1]
+    doc = ezdxf.readfile(dxf)
+    camadas = {"cais": [], "plato": [], "crista": [], "curvas": []}
+    vertices = []
+    for e in disassemble.recursive_decompose(doc.modelspace()):
+        lay = e.dxf.layer
+        if e.dxftype() in ("TEXT",) and lay == "0":
+            pass
+        alvo = None
+        if lay == "CAIS" and e.dxftype() == "HATCH":
+            alvo = "cais"
+        elif lay.startswith("DRAGAGEM -") and e.dxftype() == "HATCH":
+            alvo = "plato"
+        elif lay == "2" and e.dxftype() in ("LWPOLYLINE", "POLYLINE"):
+            alvo = "crista"
+        elif lay.endswith("_00") and e.dxftype() == "LWPOLYLINE":
+            try:
+                cota = int(lay.split("_")[0])
+            except ValueError:
+                cota = None
+            if cota is not None and cota <= 0 and cota % 2 == 0:
+                alvo = "curvas"
+        if not alvo:
+            continue
+        for q in pontos(e):
+            if len(q) < 2 or not dentro(q):
+                continue
+            s = [(round(a, 1), round(b, 1)) for a, b in simplificar(q, 0.4 if alvo != "curvas" else 1.2)]
+            item = {"p": s}
+            if alvo == "plato":
+                item["cota"] = lay.replace("DRAGAGEM ", "")
+            if alvo == "curvas":
+                item["cota"] = lay.split("_")[0]
+            camadas[alvo].append(item)
+    # vértices PCOORDENADA (platô -5 não tem hatch: monta pelo grupo de 4 pontos)
+    for e in doc.modelspace().query("INSERT"):
+        if e.dxf.name == "PCOORDENADA":
+            vertices.append((round(e.dxf.insert.x, 2), round(e.dxf.insert.y, 2)))
+    plato5 = [p for p in vertices if 553570 < p[0] < 553620 and 8567710 < p[1] < 8567791]
+    if len(plato5) == 4:
+        cx = sum(p[0] for p in plato5) / 4
+        cy = sum(p[1] for p in plato5) / 4
+        plato5.sort(key=lambda p: math.atan2(p[1] - cy, p[0] - cx))
+        camadas["plato"].append({"p": plato5 + [plato5[0]], "cota": "-5"})
+    dados = {
+        "fonte": os.path.basename(dxf),
+        "malha": malha(),
+        "blocos": [{k: v for k, v in b.items() if k in ("id", "nome", "aprox")} for b in BLOCOS],
+        "camadas": camadas,
+        "vertices": vertices,
+        "angulo": math.degrees(ANG),
+    }
+    saida = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mapa_base.js")
+    with open(saida, "w", encoding="utf-8") as f:
+        f.write("// Gerado por gerar_mapa_base.py - nao editar a mao\nwindow.MAPA_BASE = ")
+        json.dump(dados, f, ensure_ascii=False, separators=(",", ":"))
+        f.write(";\n")
+    print({k: len(v) for k, v in camadas.items()}, "celulas:", len(dados["malha"]), "->", saida, os.path.getsize(saida))
+
+
+if __name__ == "__main__":
+    main()
