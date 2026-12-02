@@ -19,44 +19,41 @@ import ezdxf
 from ezdxf import disassemble
 
 # ---------------- Malha de quadrantes ----------------
-ANG = math.radians(-18.2)                       # direção dos números (afastando do cais)
+ANG = math.radians(-19.0)                       # direção dos números (afastando do cais) = bordas dos platôs no DXF
 N_HAT = (math.cos(ANG), math.sin(ANG))
 L_HAT = (N_HAT[1], -N_HAT[0])                   # direção das letras (ao longo do cais, para o sul)
-O = (553542.9, 8567799.4)                       # centro do quadrante 4E (malha Sul)
+O = (553542.9, 8567799.4)                       # origem do referencial (u=4, v=4)
 CEL = 10.0
 LETRAS = "ABCDEFGHIJKLMNOPQRSTUVWX"
 
-# Cada bloco: números, letras, e a fórmula (u, v) no reticulado de referência (u=4,v=4 -> 4E)
+# Cada bloco ocupa um retângulo (u_a..u_b) x (v_a..v_b) do referencial girado, encaixado nos
+# vértices PCOORDENADA do platô correspondente (mesma divisão da planta da Náutica):
+#  - Sul: números 4-8 x letras A-I cobrindo o platô -14;
+#  - Sul (-8): números 1-3 x letras A-F; colunas 2-3 sobre o platô -8, coluna 1 no talude entre platôs;
+#  - Norte: números 9-17 x letras A-X cobrindo o platô -15 (divisão aproximada: rótulos ilegíveis).
 BLOCOS = [
-    {"id": "sul",   "nome": "Sul (platô principal)", "nums": range(4, 9),  "letras": "ABCDEFGHI", "u0": 0.0,  "v0": 0.0,   "aprox": False},
-    {"id": "sul5",  "nome": "Sul (platô -8)",        "nums": range(1, 4),  "letras": "ABCDEF",    "u0": 7.93, "v0": 3.67,  "aprox": False},
-    {"id": "norte", "nome": "Norte",                 "nums": range(9, 18), "letras": LETRAS,      "u0": -5.0, "v0": -24.0, "aprox": True},
+    {"id": "sul",   "nome": "Sul (platô -14)", "nums": range(4, 9),  "letras": "ABCDEFGHI", "u": (3.41, 8.41),  "v": (0.08, 10.58),   "aprox": False},
+    {"id": "sul5",  "nome": "Sul (platô -8)",  "nums": range(1, 4),  "letras": "ABCDEF",    "u": (8.41, 11.41), "v": (3.08, 10.58),   "aprox": False},
+    {"id": "norte", "nome": "Norte (platô -15)", "nums": range(9, 18), "letras": LETRAS,    "u": (3.42, 11.92), "v": (-23.92, -2.92), "aprox": True},
 ]
 
 
-def centro(u, v):
-    return (O[0] + (u - 4) * CEL * N_HAT[0] + (v - 4) * CEL * L_HAT[0],
-            O[1] + (u - 4) * CEL * N_HAT[1] + (v - 4) * CEL * L_HAT[1])
-
-
-def celula(u, v):
-    cx, cy = centro(u, v)
-    h = CEL / 2
-    cantos = []
-    for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-        cantos.append((round(cx + a * h * N_HAT[0] + b * h * L_HAT[0], 2), round(cy + a * h * N_HAT[1] + b * h * L_HAT[1], 2)))
-    return (round(cx, 2), round(cy, 2)), cantos
+def mundo(u, v):
+    return (round(O[0] + (u - 4) * CEL * N_HAT[0] + (v - 4) * CEL * L_HAT[0], 2),
+            round(O[1] + (u - 4) * CEL * N_HAT[1] + (v - 4) * CEL * L_HAT[1], 2))
 
 
 def malha():
     out = {}
     for b in BLOCOS:
-        for n in b["nums"]:
+        nums = list(b["nums"])
+        du = (b["u"][1] - b["u"][0]) / len(nums)
+        dv = (b["v"][1] - b["v"][0]) / len(b["letras"])
+        for j, n in enumerate(nums):
             for i, l in enumerate(b["letras"]):
-                u = n + b["u0"]
-                v = i + b["v0"]
-                c, p = celula(u, v)
-                out[f"{n}{l}"] = {"c": c, "p": p, "bloco": b["id"]}
+                u0, v0 = b["u"][0] + j * du, b["v"][0] + i * dv
+                p = [mundo(u0, v0), mundo(u0 + du, v0), mundo(u0 + du, v0 + dv), mundo(u0, v0 + dv)]
+                out[f"{n}{l}"] = {"c": mundo(u0 + du / 2, v0 + dv / 2), "p": p, "bloco": b["id"]}
     return out
 
 
