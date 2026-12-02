@@ -103,7 +103,7 @@ main{padding:16px 20px 40px;max-width:1500px;margin:0 auto}
 .zbtn .btn{width:30px;height:30px;padding:0;font-size:17px;line-height:1;opacity:.92}
 .zbtn .btn:disabled{opacity:.4;cursor:default}
 #zNivel{font-size:11px;color:var(--muted)}
-#mapa .cel:hover rect{stroke:var(--ink);stroke-width:2}
+#mapa .cel:hover path{stroke:var(--ink);stroke-width:1}
 .mapctl{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
 .replay{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:12px;color:var(--muted)}
 .replay input[type=range]{flex:1}
@@ -645,7 +645,6 @@ function renderMapa(){
 /* ---------- Planta georreferenciada ---------- */
 const distSeg = (p,a,b) => { const dx=b[0]-a[0], dy=b[1]-a[1], L=dx*dx+dy*dy||1e-9; let t=((p[0]-a[0])*dx+(p[1]-a[1])*dy)/L; t=Math.max(0,Math.min(1,t)); return Math.hypot(p[0]-a[0]-t*dx, p[1]-a[1]-t*dy); };
 const dentroPoli = (p,P) => { let d=false; for (let i=0,j=P.length-1;i<P.length;j=i++){ const [xi,yi]=P[i],[xj,yj]=P[j]; if ((yi>p[1])!==(yj>p[1]) && p[0] < (xj-xi)*(p[1]-yi)/(yj-yi)+xi) d=!d; } return d; };
-let celulasVisiveis = null;
 
 /* Zoom/arraste da planta: o estado sobrevive às re-renderizações (filtros, replay) */
 const zoomMapa = {k:1, fx:.5, fy:.5};
@@ -714,13 +713,9 @@ function renderMapaReal(){
   const lim = S.replay != null ? S.de + S.replay + 1 : null, dia = S.replay != null ? S.de + S.replay : null;
   const ag = agregarCelulas(lim), {cores, nC, classe, legenda} = escalaMapa(ag, lim);
   const noDado = new Set(S.dados.ciclos.flatMap(c=>c.quads));
-  if (!celulasVisiveis) {   // células perto dos platôs ou com registro
-    const platos = B.camadas.plato.map(p=>p.p);
-    celulasVisiveis = new Set(Object.entries(M).filter(([q,c]) => platos.some(P => dentroPoli(c.c,P) || P.some((_,i)=> i && distSeg(c.c,P[i-1],P[i]) < 3.5))).map(([q])=>q));
-  }
-  const vis = Object.keys(M).filter(q => celulasVisiveis.has(q) || noDado.has(q));
+  const vis = Object.keys(M);   // malha do desenho da topografia: todas as células existem
   // limites da vista
-  const todos = [...vis.flatMap(q => M[q].p), ...B.camadas.plato.flatMap(p=>p.p)].map(V);
+  const todos = [...vis.flatMap(q => M[q].p), ...B.camadas.plato.flatMap(p=>p.p), ...B.camadas.crista.flatMap(p=>p.p)].map(V);
   let x0 = Math.min(...todos.map(p=>p[0]))-14, x1 = Math.max(...todos.map(p=>p[0]))+14;
   let y0 = Math.min(...todos.map(p=>p[1]))-30, y1 = Math.max(...todos.map(p=>p[1]))+14;
   const pth = (pts, fechar) => pts.map((p,i)=>{ const [x,y]=V(p); return `${i?"L":"M"}${x.toFixed(1)},${y.toFixed(1)}`; }).join("") + (fechar ? "Z" : "");
@@ -729,22 +724,23 @@ function renderMapaReal(){
   B.camadas.curvas.forEach(c => o += `<path d="${pth(c.p)}" fill="none" stroke="var(--grid)" stroke-width=".5"/>`);
   B.camadas.cais.forEach(c => o += `<path d="${pth(c.p,true)}" fill="var(--cell-line)" opacity=".7"/>`);
   B.camadas.plato.forEach(c => o += `<path d="${pth(c.p,true)}" fill="var(--chip)" stroke="var(--muted)" stroke-width=".6" stroke-dasharray="3 2"/>`);
-  const rotPlatos = B.camadas.plato.map(c => { const v = c.p.slice(0,-1).map(V); return [Math.min(...v.map(p=>p[0])), Math.max(...v.map(p=>p[1])), c.cota]; });
-  B.camadas.crista.forEach(c => o += `<path d="${pth(c.p)}" fill="none" stroke="var(--muted)" stroke-width=".4" opacity=".7"/>`);
+  const rotPlatos = B.camadas.plato.map(c => { const v = c.p.slice(0,-1).map(V), y = Math.max(...v.map(p=>p[1])), base = v.filter(p => p[1] > y - 4); return [base.reduce((s,p)=>s+p[0],0)/base.length, y, c.cota]; });
+  (B.camadas.talude||[]).forEach(c => o += `<path d="${pth(c.p)}" fill="none" stroke="var(--muted)" stroke-width=".25" opacity=".45"/>`);
+  B.camadas.crista.forEach(c => o += `<path d="${pth(c.p)}" fill="none" stroke="var(--muted)" stroke-width=".5" opacity=".8"/>`);
   vis.forEach(q => {
-    const c = M[q], ag1 = ag.get(q), [cx, cy] = V(c.c), pv = c.p.map(V);
-    const rx0 = Math.min(...pv.map(p=>p[0]))+.35, rx1 = Math.max(...pv.map(p=>p[0]))-.35, ry0 = Math.min(...pv.map(p=>p[1]))+.35, ry1 = Math.max(...pv.map(p=>p[1]))-.35;
+    const c = M[q], ag1 = ag.get(q), [cx, cy] = V(c.c);
+    const dCel = c.p.map(V).map(([x,y],i) => `${i?"L":"M"}${(cx+(x-cx)*.93).toFixed(2)},${(cy+(y-cy)*.93).toFixed(2)}`).join("") + "Z";
     const fill = ag1 ? cores[classe(ag1)] : "transparent";
     const hoje = dia != null && ag1 && ag1.ciclos.some(cc => Math.floor(refData(cc)) === dia);
     const sel = S.sel === q;
     const corTxt = ag1 ? (luz(fill) < 0.2 ? "#fff" : "#0b1a2e") : "var(--muted)";
-    o += `<g class="cel" data-q="${q}"><rect x="${rx0.toFixed(2)}" y="${ry0.toFixed(2)}" width="${(rx1-rx0).toFixed(2)}" height="${(ry1-ry0).toFixed(2)}" rx=".8" fill="${fill}" stroke="${hoje||sel ? "var(--ink)" : "var(--cell-line)"}" stroke-width="${hoje||sel ? 1.2 : .4}"/>`
+    o += `<g class="cel" data-q="${q}"><path d="${dCel}" stroke-linejoin="round" fill="${fill}" stroke="${hoje||sel ? "var(--ink)" : "var(--cell-line)"}" stroke-width="${hoje||sel ? 1.2 : .4}"/>`
       + `<text x="${cx.toFixed(1)}" y="${(cy+1.4).toFixed(1)}" text-anchor="middle" font-size="3.6" fill="${corTxt}" pointer-events="none" ${ag1||noDado.has(q)?"":'opacity=".45"'}>${q}</text></g>`;
   });
   // rótulos
   const caisLbl = V([553500, 8567820]);
   o += `<text x="${x0+6}" y="${y0+9}" font-size="5" fill="var(--muted)">CAIS SANTA DULCE DOS POBRES</text>`;
-  rotPlatos.forEach(([x,y,cota]) => o += `<text x="${(x+1).toFixed(1)}" y="${(y+5).toFixed(1)}" font-size="4" fill="var(--muted)">Platô ${cota} m</text>`);
+  rotPlatos.forEach(([x,y,cota]) => o += `<text x="${x.toFixed(1)}" y="${(y+5).toFixed(1)}" text-anchor="middle" font-size="4" fill="var(--muted)">Platô ${cota} m</text>`);
   const sulC = V(M["6E"].c), norC = V(M["13G"].c);
   o += `</g>`;
   // seta do norte
@@ -762,7 +758,7 @@ function renderMapaReal(){
   ligarZoom($("#mapa svg"), [x0, y0, x1-x0, y1-y0]);
   const met = {vol:"volume", cic:"nº de ciclos", ult:"data da última dragagem", cota:"cota mais profunda"}[S.mMet];
   $("#mapaSub").textContent = `Cor = ${met} · ${S.mEsc === "acu" ? "acumulado desde o início" : "somente no período"}${dia!=null ? " · até " + fData(dia) : ""} · ${ag.size} quadrantes com dragagem`;
-  $("#mapaNota").innerHTML = `Planta em coordenadas reais (UTM), a partir do desenho ${B.fonte.replace(".dxf","")} convertido. Malhas encaixadas nos vértices dos platôs de projeto, na mesma divisão da planta da Náutica: Sul 4–8 × A–I sobre o platô -14, Sul 1–3 × A–F sobre o platô -8 e o talude vizinho; Norte (9–17 × A–X) dividida sobre o platô -15 — <b>posição aproximada</b> (rótulos ilegíveis na fonte). O volume de um ciclo com vários quadrantes é dividido igualmente entre eles.`
+  $("#mapaNota").innerHTML = `Planta em coordenadas reais (UTM SIRGAS 2000 24S). Quadrantes, platôs (tabelas de coordenadas, -12 m e -5 m) e limite do talude conforme o arranjo da topografia (${B.fonte.replace(/\.dxf$/i,"")}); cais e curvas batimétricas do projeto executivo. Na malha Norte as letras pulam K e W, como no desenho. O volume de um ciclo com vários quadrantes é dividido igualmente entre eles.`
     + (naoLoc.length ? ` Quadrantes da planilha fora da malha: ${naoLoc.join(", ")}.` : "");
   ligarCelulas(ag);
 }

@@ -1,64 +1,34 @@
 """Gera mapa_base.js (geometria real, coordenadas UTM SIRGAS 2000 24S) para o painel de dragagem.
 
 Fontes:
-- DXF convertido (ODA File Converter) de WS-F3-CON-ENG-GEN-DRA-DWG-00001-A.dwg
-  (Projeto Executivo / 03. DRAGAGEM): cais, platôs, crista dos taludes, vértices PCOORDENADA.
-- Malha de quadrantes: georreferenciada a partir da planta da Náutica
-  (imagem na planilha WS-F3 - CSD - CICLO DA DRAGAEM - NÁUTICA - R01.xlsx),
-  usando a quadrícula UTM de 100 m e os vértices dos platôs como controle.
-  Células de 10 m, girada -18,2° (alinhada ao cais).
+- ARRANJO da topografia (ACAD-WS-F3-CON-CON-GCO-DRA-DWG-00001-R01-ARRANJO), convertido para DXF:
+    * malha de quadrantes: rótulos (ATTDEF '1A', '9O'...) e círculos no centro de cada célula;
+    * platôs: tabelas "COORDENADAS DOS PONTOS (PLATÔ -12,00m / -5,00m)";
+    * limite externo do talude (camada C-TOPO-GRAD) e hachuras do talude.
+- Projeto Executivo de dragagem (WS-F3-CON-ENG-GEN-DRA-DWG-00001-A), convertido para DXF:
+    * cais e curvas batimétricas.
 
-Uso: python gerar_mapa_base.py "<caminho do DXF convertido>"
+Uso:
+  python gerar_mapa_base.py --arranjo ARRANJO.dxf --executivo EXECUTIVO.dxf
 """
+import argparse
 import json
 import math
 import os
-import sys
+import re
 
 import ezdxf
+import numpy as np
 from ezdxf import disassemble
 
-# ---------------- Malha de quadrantes ----------------
-ANG = math.radians(-19.0)                       # direção dos números (afastando do cais) = bordas dos platôs no DXF
-N_HAT = (math.cos(ANG), math.sin(ANG))
-L_HAT = (N_HAT[1], -N_HAT[0])                   # direção das letras (ao longo do cais, para o sul)
-O = (553542.9, 8567799.4)                       # origem do referencial (u=4, v=4)
-CEL = 10.0
-LETRAS = "ABCDEFGHIJKLMNOPQRSTUVWX"
-
-# Cada bloco ocupa um retângulo (u_a..u_b) x (v_a..v_b) do referencial girado, encaixado nos
-# vértices PCOORDENADA do platô correspondente (mesma divisão da planta da Náutica):
-#  - Sul: números 4-8 x letras A-I cobrindo o platô -14;
-#  - Sul (-8): números 1-3 x letras A-F; colunas 2-3 sobre o platô -8, coluna 1 no talude entre platôs;
-#  - Norte: números 9-17 x letras A-X cobrindo o platô -15 (divisão aproximada: rótulos ilegíveis).
-BLOCOS = [
-    {"id": "sul",   "nome": "Sul (platô -14)", "nums": range(4, 9),  "letras": "ABCDEFGHI", "u": (3.41, 8.41),  "v": (0.08, 10.58),   "aprox": False},
-    {"id": "sul5",  "nome": "Sul (platô -8)",  "nums": range(1, 4),  "letras": "ABCDEF",    "u": (8.41, 11.41), "v": (3.08, 10.58),   "aprox": False},
-    {"id": "norte", "nome": "Norte (platô -15)", "nums": range(9, 18), "letras": LETRAS,    "u": (3.42, 11.92), "v": (-23.92, -2.92), "aprox": True},
-]
-
-
-def mundo(u, v):
-    return (round(O[0] + (u - 4) * CEL * N_HAT[0] + (v - 4) * CEL * L_HAT[0], 2),
-            round(O[1] + (u - 4) * CEL * N_HAT[1] + (v - 4) * CEL * L_HAT[1], 2))
-
-
-def malha():
-    out = {}
-    for b in BLOCOS:
-        nums = list(b["nums"])
-        du = (b["u"][1] - b["u"][0]) / len(nums)
-        dv = (b["v"][1] - b["v"][0]) / len(b["letras"])
-        for j, n in enumerate(nums):
-            for i, l in enumerate(b["letras"]):
-                u0, v0 = b["u"][0] + j * du, b["v"][0] + i * dv
-                p = [mundo(u0, v0), mundo(u0 + du, v0), mundo(u0 + du, v0 + dv), mundo(u0, v0 + dv)]
-                out[f"{n}{l}"] = {"c": mundo(u0 + du / 2, v0 + dv / 2), "p": p, "bloco": b["id"]}
-    return out
-
-
-# ---------------- Geometria do DXF ----------------
 X0, X1, Y0, Y1 = 553400, 553800, 8567640, 8568160
+
+# Blocos da malha (as letras da malha Norte pulam K e W, como no desenho)
+BLOCOS = [
+    {"id": "sul",   "nome": "Sul",          "nums": range(4, 9),  "letras": "ABCDEFGHI"},
+    {"id": "sul5",  "nome": "Sul (platô -5)", "nums": range(1, 4),  "letras": "ABCDEF"},
+    {"id": "norte", "nome": "Norte",        "nums": range(9, 18), "letras": "ABCDEFGHIJLMNOPQRSTUVX"},
+]
 
 
 def simplificar(pts, tol=0.6):
@@ -84,6 +54,8 @@ def pontos(e):
         return [[(p[0], p[1]) for p in e.get_points("xy")]]
     if t == "POLYLINE":
         return [[(v.dxf.location.x, v.dxf.location.y) for v in e.vertices]]
+    if t == "LINE":
+        return [[(e.dxf.start.x, e.dxf.start.y), (e.dxf.end.x, e.dxf.end.y)]]
     if t == "HATCH":
         r = []
         for p in e.paths:
@@ -94,28 +66,24 @@ def pontos(e):
     return []
 
 
-def dentro(q):
+def dentro(q, x0=X0, x1=X1, y0=Y0, y1=Y1):
     xs = [a for a, _ in q]
     ys = [b for _, b in q]
-    return not (max(xs) < X0 or min(xs) > X1 or max(ys) < Y0 or min(ys) > Y1)
+    return not (max(xs) < x0 or min(xs) > x1 or max(ys) < y0 or min(ys) > y1)
 
 
-def main():
-    dxf = sys.argv[1]
-    doc = ezdxf.readfile(dxf)
-    camadas = {"cais": [], "plato": [], "crista": [], "curvas": []}
-    vertices = []
+def r1(q):
+    return [(round(a, 1), round(b, 1)) for a, b in q]
+
+
+# ---------------- Executivo: cais e curvas ----------------
+def ler_executivo(fn):
+    doc = ezdxf.readfile(fn)
+    cam = {"cais": [], "curvas": []}
     for e in disassemble.recursive_decompose(doc.modelspace()):
-        lay = e.dxf.layer
-        if e.dxftype() in ("TEXT",) and lay == "0":
-            pass
-        alvo = None
+        lay, alvo = e.dxf.layer, None
         if lay == "CAIS" and e.dxftype() == "HATCH":
             alvo = "cais"
-        elif lay.startswith("DRAGAGEM -") and e.dxftype() == "HATCH":
-            alvo = "plato"
-        elif lay == "2" and e.dxftype() in ("LWPOLYLINE", "POLYLINE"):
-            alvo = "crista"
         elif lay.endswith("_00") and e.dxftype() == "LWPOLYLINE":
             try:
                 cota = int(lay.split("_")[0])
@@ -126,42 +94,113 @@ def main():
         if not alvo:
             continue
         for q in pontos(e):
-            if len(q) < 2 or not dentro(q):
-                continue
-            s = [(round(a, 1), round(b, 1)) for a, b in simplificar(q, 0.4 if alvo != "curvas" else 1.2)]
-            item = {"p": s}
-            if alvo == "plato":
-                item["cota"] = lay.replace("DRAGAGEM ", "")
-            if alvo == "curvas":
-                item["cota"] = lay.split("_")[0]
-            camadas[alvo].append(item)
-    # vértices PCOORDENADA (platô -5 não tem hatch: monta pelo grupo de 4 pontos)
-    for e in doc.modelspace().query("INSERT"):
-        if e.dxf.name == "PCOORDENADA":
-            vertices.append((round(e.dxf.insert.x, 2), round(e.dxf.insert.y, 2)))
-    # platôs sem hatch no DWG: montados pelos 4 vértices PCOORDENADA (cotas conforme aba "Cotas de dragagem")
-    for cota, (xa, xb, ya, yb) in {"-8": (553570, 553620, 8567710, 8567791),
-                                   "-13": (553665, 553720, 8568045, 8568095)}.items():
-        g = [p for p in vertices if xa < p[0] < xb and ya < p[1] < yb]
-        if len(g) == 4:
-            cx = sum(p[0] for p in g) / 4
-            cy = sum(p[1] for p in g) / 4
-            g.sort(key=lambda p: math.atan2(p[1] - cy, p[0] - cx))
-            camadas["plato"].append({"p": g + [g[0]], "cota": cota})
+            if len(q) >= 2 and dentro(q):
+                item = {"p": r1(simplificar(q, 1.2 if alvo == "curvas" else 0.4))}
+                if alvo == "curvas":
+                    item["cota"] = lay.split("_")[0]
+                cam[alvo].append(item)
+    return cam
+
+
+# ---------------- Arranjo: malha, platôs, talude ----------------
+def ler_arranjo(fn):
+    doc = ezdxf.readfile(fn)
+    msp = doc.modelspace()
+    # rótulos das células e círculos centrais
+    circ = np.array([(c.dxf.center.x, c.dxf.center.y) for c in msp.query("CIRCLE") if abs(c.dxf.radius - 3.04) < 0.05])
+    centros = {}
+    for a in msp.query("ATTDEF"):
+        tag = a.dxf.tag.strip().upper()
+        if not re.fullmatch(r"\d{1,2}[A-Z]", tag):
+            continue
+        ap = a.dxf.align_point if a.dxf.hasattr("align_point") else a.dxf.insert
+        p = np.array([ap.x, ap.y + a.dxf.height / 2])
+        d = np.hypot(*(circ - p).T)
+        k = int(d.argmin())
+        centros[tag] = circ[k] if d[k] < 3 else p + np.array([0.10, -0.12])   # desvio médio rótulo->círculo
+    # reticulado ajustado por bloco: centro = P0 + n*a + i*b
+    malha, blocos, angs = {}, [], []
+    for b in BLOCOS:
+        A, B, tags = [], [], []
+        for t, c in centros.items():
+            n, l = int(t[:-1]), t[-1]
+            if n in b["nums"] and l in b["letras"]:
+                A.append([1, n, b["letras"].index(l)]); B.append(c); tags.append(t)
+        A, B = np.array(A, float), np.array(B)
+        sol = np.linalg.lstsq(A, B, rcond=None)[0]
+        p0, va, vb = sol
+        res = np.hypot(*(A @ sol - B).T)
+        angs.append(math.degrees(math.atan2(va[1], va[0])))
+        print(f"  bloco {b['id']}: {len(tags)} células, passo {np.hypot(*va):.2f} x {np.hypot(*vb):.2f} m, "
+              f"ângulo {angs[-1]:.2f}°, resíduo médio {res.mean():.2f} m (máx {res.max():.2f})")
+        for t, (_, n, i) in zip(tags, A):
+            c = p0 + n * va + i * vb
+            cantos = [c + sa * va / 2 + sb * vb / 2 for sa, sb in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+            malha[t] = {"c": [round(c[0], 2), round(c[1], 2)], "p": [[round(x, 2), round(y, 2)] for x, y in cantos], "bloco": b["id"]}
+        blocos.append({"id": b["id"], "nome": b["nome"], "aprox": False})
+    # platôs pelas tabelas de coordenadas
+    textos = [(e.plain_text().strip(), e.dxf.insert.x, e.dxf.insert.y)
+              for e in disassemble.recursive_decompose(msp) if e.dxftype() == "MTEXT"]
+    platos = []
+    for t, x, y in textos:
+        m = re.search(r"PLAT[ÔO]\s*(-?\d+)[,.]?(\d*)\s*m", t, re.I)
+        if not m:
+            continue
+        cota = m[1]
+        linhas = {}
+        for s, xx, yy in textos:          # linhas da tabela: abaixo do título, colunas PONTO/ESTE/NORTE
+            if y - 70 < yy < y - 3 and abs(xx - x) < 80:
+                linhas.setdefault(round(yy, 1), {})[round(xx, 1)] = s
+        pts = []
+        for yy in sorted(linhas, reverse=True):
+            cols = [linhas[yy][k] for k in sorted(linhas[yy])]
+            if len(cols) == 3 and re.fullmatch(r"\d{2}", cols[0]):
+                try:
+                    pts.append((int(cols[0]), float(cols[1]), float(cols[2])))
+                except ValueError:
+                    pass
+            elif pts:
+                break                       # fim da tabela
+        if len(pts) >= 3:
+            pts.sort()
+            q = [(round(e_, 2), round(n_, 2)) for _, e_, n_ in pts]
+            platos.append({"p": q + [q[0]], "cota": cota})
+    # limite externo do talude e hachuras do talude
+    crista, talude = [], []
+    for e in disassemble.recursive_decompose(msp):
+        if e.dxf.layer == "C-TOPO-GRAD" and e.dxftype() == "POLYLINE":
+            for q in pontos(e):
+                crista.append({"p": r1(simplificar(q, 0.3))})
+        elif e.dxf.layer == "0" and e.dxftype() in ("LWPOLYLINE", "LINE"):
+            for q in pontos(e):
+                if len(q) == 2 and dentro(q, 553500, 553720, 8567700, 8568060) and math.dist(*q) > 3:
+                    talude.append({"p": r1(q)})
+    vertices = [(round(i.dxf.insert.x, 2), round(i.dxf.insert.y, 2)) for i in msp.query("INSERT") if i.dxf.name == "PCOORDENADA"]
+    return malha, blocos, float(np.mean(angs)), platos, crista, talude, vertices
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--arranjo", required=True)
+    ap.add_argument("--executivo", required=True)
+    a = ap.parse_args()
+    malha, blocos, ang, platos, crista, talude, vertices = ler_arranjo(a.arranjo)
+    ex = ler_executivo(a.executivo)
     dados = {
-        "fonte": os.path.basename(dxf),
-        "malha": malha(),
-        "blocos": [{k: v for k, v in b.items() if k in ("id", "nome", "aprox")} for b in BLOCOS],
-        "camadas": camadas,
+        "fonte": os.path.basename(a.arranjo),
+        "malha": malha,
+        "blocos": blocos,
+        "camadas": {"cais": ex["cais"], "plato": platos, "crista": crista, "talude": talude, "curvas": ex["curvas"]},
         "vertices": vertices,
-        "angulo": math.degrees(ANG),
+        "angulo": round(ang, 3),
     }
     saida = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mapa_base.js")
     with open(saida, "w", encoding="utf-8") as f:
         f.write("// Gerado por gerar_mapa_base.py - nao editar a mao\nwindow.MAPA_BASE = ")
         json.dump(dados, f, ensure_ascii=False, separators=(",", ":"))
         f.write(";\n")
-    print({k: len(v) for k, v in camadas.items()}, "celulas:", len(dados["malha"]), "->", saida, os.path.getsize(saida))
+    print({k: len(v) for k, v in dados["camadas"].items()}, "platôs:", [p["cota"] for p in platos],
+          "células:", len(malha), "ângulo:", round(ang, 2), "->", saida, os.path.getsize(saida))
 
 
 if __name__ == "__main__":
