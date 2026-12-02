@@ -29,7 +29,7 @@ LETRAS = "ABCDEFGHIJKLMNOPQRSTUVWX"
 # Cada bloco: números, letras, e a fórmula (u, v) no reticulado de referência (u=4,v=4 -> 4E)
 BLOCOS = [
     {"id": "sul",   "nome": "Sul (platô principal)", "nums": range(4, 9),  "letras": "ABCDEFGHI", "u0": 0.0,  "v0": 0.0,   "aprox": False},
-    {"id": "sul5",  "nome": "Sul (platô -5)",        "nums": range(1, 4),  "letras": "ABCDEF",    "u0": 7.93, "v0": 3.67,  "aprox": False},
+    {"id": "sul5",  "nome": "Sul (platô -8)",        "nums": range(1, 4),  "letras": "ABCDEF",    "u0": 7.93, "v0": 3.67,  "aprox": False},
     {"id": "norte", "nome": "Norte",                 "nums": range(9, 18), "letras": LETRAS,      "u0": -5.0, "v0": -24.0, "aprox": True},
 ]
 
@@ -142,12 +142,15 @@ def main():
     for e in doc.modelspace().query("INSERT"):
         if e.dxf.name == "PCOORDENADA":
             vertices.append((round(e.dxf.insert.x, 2), round(e.dxf.insert.y, 2)))
-    plato5 = [p for p in vertices if 553570 < p[0] < 553620 and 8567710 < p[1] < 8567791]
-    if len(plato5) == 4:
-        cx = sum(p[0] for p in plato5) / 4
-        cy = sum(p[1] for p in plato5) / 4
-        plato5.sort(key=lambda p: math.atan2(p[1] - cy, p[0] - cx))
-        camadas["plato"].append({"p": plato5 + [plato5[0]], "cota": "-5"})
+    # platôs sem hatch no DWG: montados pelos 4 vértices PCOORDENADA (cotas conforme aba "Cotas de dragagem")
+    for cota, (xa, xb, ya, yb) in {"-8": (553570, 553620, 8567710, 8567791),
+                                   "-13": (553665, 553720, 8568045, 8568095)}.items():
+        g = [p for p in vertices if xa < p[0] < xb and ya < p[1] < yb]
+        if len(g) == 4:
+            cx = sum(p[0] for p in g) / 4
+            cy = sum(p[1] for p in g) / 4
+            g.sort(key=lambda p: math.atan2(p[1] - cy, p[0] - cx))
+            camadas["plato"].append({"p": g + [g[0]], "cota": cota})
     dados = {
         "fonte": os.path.basename(dxf),
         "malha": malha(),
