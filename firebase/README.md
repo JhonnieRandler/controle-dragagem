@@ -22,6 +22,8 @@ controles/
   │                                 ciclos {total, aferidos_ate, fontes, gerado_em, publicado_em},
   │                                 cronograma {fonte, memoria, data_status, publicado_em},
   │                                 resumo {volume_previsto, baseline_ini, baseline_fim}
+  │                                 batimetrias [{data, volume, tipo: acumulado|periodo, obs}]
+  │                                   → fator de ajuste por período (calculado no painel)
   ├─ ciclos/0001 … 0090          ← um doc por ciclo: bacia, quadrantes, cota, batelao,
   │                                 inicio_carga, fim_carga, saida, despejo, retorno ("AAAA-MM-DDTHH:MM"),
   │                                 volume, volume_ajustado, fonte, rdo, obs_rdo, notas[], correcoes[]
@@ -55,3 +57,9 @@ Se o Firebase estiver vazio ou fora do ar, as duas páginas usam os arquivos loc
 2. Crie `<controle>.js` com o mapeamento, usando `atualizarControle`, `substituirColecao`,
    `gravarDoc`, `lerColecao` e `registrarPublicacao` com o id do controle.
 3. Inclua o id em `escritaAberta` (ou na regra com login) em `firestore.rules` e publique as regras.
+
+## Cache do navegador
+
+Os arquivos do painel são carregados com `?v=<versão>` (importmap e `<script>` no `index.html` e no
+`secret.html`). Ao publicar uma alteração no código, troque a versão **nos dois HTML** para que os
+navegadores baixem os arquivos novos em vez de usar a cópia em cache.
