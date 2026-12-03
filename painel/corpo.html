@@ -1,0 +1,256 @@
+<header>
+  <div>
+    <h1>Controle de Dragagem — Consórcio Santa Dulce</h1>
+    <div class="src" id="fonte">—</div>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <button class="btn primary" id="btnAtualizar" data-so="edicao">Atualizar dados</button>
+    <button class="btn" id="btnRecarregar" data-so="edicao" title="Descarta o que não foi publicado e lê de novo do Firebase">Recarregar</button>
+    <button class="btn" id="btnTema">Tema</button>
+    <span class="conta" id="conta"></span>
+  </div>
+</header>
+<main>
+  <section class="filters" id="filtros">
+    <label>De <input type="date" id="fDe"></label>
+    <label>Até <input type="date" id="fAte"></label>
+    <label>Atalhos
+      <div class="presets">
+        <button class="btn" data-p="7">7 dias</button>
+        <button class="btn" data-p="15">15 dias</button>
+        <button class="btn" data-p="30">30 dias</button>
+        <button class="btn" data-p="mes">Mês atual</button>
+        <button class="btn" data-p="mesant">Mês anterior</button>
+        <button class="btn" data-p="tudo">Tudo</button>
+      </div></label>
+    <label>Agrupar por <div class="seg" id="fGrupo"><button data-v="dia" class="on">Dia</button><button data-v="semana">Semana</button><button data-v="mes">Mês</button></div></label>
+    <label>Bacia <select id="fBacia"><option value="">Todas</option></select></label>
+    <label>Batelão <select id="fBatelao"><option value="">Todos</option></select></label>
+    <label>Cota <select id="fCota"><option value="">Todas</option></select></label>
+    <label>Volume <div class="seg" id="fVol"><button data-v="aj" class="on">Ajustado</button><button data-v="nom">Nominal</button></div></label>
+    <label>Data do ciclo <select id="fRef"><option value="ini">Início do carregamento</option><option value="fim">Fim do carregamento</option><option value="desc">Despejo</option></select></label>
+  </section>
+
+  <nav class="abas" id="abas" data-so="cron"><button data-t="painel" class="on">Painel</button><button data-t="cron">Cronograma</button><button data-t="dados" data-so="edicao">Ciclos e aferição</button><button data-t="atualizar" data-so="edicao">Atualizar dados</button><button data-t="acessos" data-so="admin">Acessos</button></nav>
+  <div id="alertas" data-so="edicao"></div>
+  <div class="tela" id="telaPainel">
+  <section class="kpis" id="kpis"></section>
+    <div class="notaBat" id="notaBat"></div>
+
+  <section class="card" style="margin-bottom:14px">
+    <div class="head">
+      <div>
+        <h2>Mapa de quadrantes</h2>
+        <div class="sub" id="mapaSub">Onde a dragagem ocorreu no período</div>
+      </div>
+      <div class="mapctl">
+        
+        <div class="seg" id="mMetrica"><button data-v="vol" class="on">Volume</button><button data-v="cic">Ciclos</button><button data-v="ult">Última dragagem</button><button data-v="cota">Cota</button></div>
+        <div class="seg" id="mEscopo"><button data-v="per" class="on">No período</button><button data-v="acu">Acumulado</button></div>
+      </div>
+    </div>
+    <div id="mapaWrap">
+      <div>
+        <div id="mapa"></div>
+        <div class="replay">
+          <button class="btn" id="play">▶ Reproduzir</button>
+          <input type="range" id="slider" min="0" max="0" value="0">
+          <span id="sliderLbl" style="min-width:150px">—</span>
+        </div>
+      </div>
+      <div class="det" id="detalhe"><div class="sub">Clique num quadrante para ver os ciclos.</div></div>
+    </div>
+  </section>
+
+  <section class="grid2">
+    <div class="card">
+      <h2>Volume dragado por período</h2>
+      <div class="sub" id="subVol">m³ por batelão</div>
+      <div class="legend"><span><i style="background:var(--s-ts12)"></i>TS12</span><span><i style="background:var(--s-ts13)"></i>TS13</span></div>
+      <div class="chart"><canvas id="cVol"></canvas></div>
+    </div>
+    <div class="card">
+      <h2>Volume acumulado × previsto</h2>
+      <div class="sub" id="subAcu">m³ acumulados desde o início da obra</div>
+      <div class="chart"><canvas id="cAcu"></canvas></div>
+    </div>
+    <div class="card">
+      <h2>Produtividade por período</h2>
+      <div class="sub">m³ por dia corrido no período (média do intervalo)</div>
+      <div class="chart"><canvas id="cProd"></canvas></div>
+    </div>
+    <div class="card">
+      <h2>Ciclos por período</h2>
+      <div class="sub">Quantidade de ciclos por bacia</div>
+      <div class="legend"><span><i style="background:var(--s-norte)"></i>Norte</span><span><i style="background:var(--s-sul)"></i>Sul</span></div>
+      <div class="chart"><canvas id="cCic"></canvas></div>
+    </div>
+    <div class="card">
+      <h2>Composição do tempo de ciclo</h2>
+      <div class="sub">Horas médias por ciclo, por período</div>
+      <div class="legend" id="lgFases"></div>
+      <div class="chart"><canvas id="cTempo"></canvas></div>
+    </div>
+    <div class="card">
+      <h2>Desempenho por batelão</h2>
+      <div class="sub">Horas médias por fase do ciclo no período</div>
+      <div class="legend" id="lgFases2"></div>
+      <div class="chart" style="height:180px"><canvas id="cBat"></canvas></div>
+      <div id="tabBat" style="margin-top:8px;overflow-x:auto"></div>
+    </div>
+    <div class="card">
+      <h2>Tempo de carregamento</h2>
+      <div class="sub">Distribuição dos ciclos por duração do carregamento</div>
+      <div class="chart"><canvas id="cHist"></canvas></div>
+    </div>
+    <div class="card">
+      <h2>Volume por cota do platô</h2>
+      <div class="sub">m³ no período</div>
+      <div class="chart"><canvas id="cCota"></canvas></div>
+    </div>
+  </section>
+
+  <section class="card" style="margin-bottom:14px">
+    <h2>Linha do tempo dos batelões</h2>
+    <div class="sub">Cada barra é um ciclo: carregamento, espera, viagem até o despejo e retorno</div>
+    <div class="legend" id="lgFases3"></div>
+    <div id="gantt"></div>
+  </section>
+  </div>
+  <div class="tela" id="telaCron" data-so="cron" hidden>
+  <section class="card" id="cardFases" style="margin-bottom:14px">
+    <div class="head">
+      <div>
+        <h2>Fases do cronograma: previsto × real</h2>
+        <div class="sub" id="fasesSub">Simulação dia a dia: à esquerda a execução prevista pela baseline, à direita a executada (planilha)</div>
+      </div>
+    </div>
+    <div class="replay">
+      <button class="btn" id="playF">▶ Simular</button>
+      <input type="range" id="slF" min="0" max="0" value="0">
+      <span id="slFLbl" style="min-width:150px">—</span>
+    </div>
+    <div class="duo">
+      <div><h3 class="tmapa">Previsto pela baseline</h3><div id="mapBL" class="mapaF"></div></div>
+      <div><h3 class="tmapa">Real (executado)</h3><div id="mapReal" class="mapaF"></div></div>
+    </div>
+    <div class="legend" id="lgFasesMapa" style="margin-top:8px"></div>
+    <div id="tabFases" style="margin-top:8px;overflow-x:auto"></div>
+    <div class="nota" id="fasesNota"></div>
+  </section>
+
+  <section class="card" id="cardCron" style="margin-bottom:14px">
+    <div class="head">
+      <div>
+        <h2>Cronograma × execução</h2>
+        <div class="sub" id="cronSub"></div>
+      </div>
+      <select id="sAtiv" class="btn" style="max-width:100%"></select>
+    </div>
+    <div class="chart" style="height:280px"><canvas id="cCurva"></canvas></div>
+    <div id="cmpMem"></div>
+    <h3 style="margin:18px 0 4px;font-size:14px">Prazos e ritmo por atividade</h3>
+    <div id="ganttCron"></div>
+    <div id="tabCron" style="margin-top:10px;overflow-x:auto"></div>
+    <div class="nota" id="cronNota"></div>
+  </section>
+  </div>
+  <div class="tela" id="telaDados" data-so="edicao" hidden>
+
+  <section class="card" id="cardBat" style="margin-bottom:14px">
+    <div class="head">
+      <div><h2>Batimetrias e fator de ajuste</h2>
+        <div class="sub">Cada batimetria corrige os ciclos iniciados desde a batimetria anterior até a véspera dela (fator = medido ÷ nominal do período). Depois da última, vale o fator acumulado (todo o medido ÷ todo o nominal).</div></div>
+      <div class="acoes"><button class="btn" id="btnBatAdd">+ Batimetria</button><button class="btn primary" id="btnBatSalvar">Salvar no Firebase</button></div>
+    </div>
+    <div id="batTab" style="overflow-x:auto"></div>
+    <div class="resImp" id="batEstado"></div>
+    <div class="resImp" id="batRes"></div>
+  </section>
+
+  <section class="card" id="cardAfer" style="margin-bottom:14px;display:none">
+    <h2>Aferição dos dados</h2>
+    <div class="sub" id="aferSub"></div>
+    <div id="aferCorpo"></div>
+  </section>
+
+  <section class="card">
+    <div class="head">
+      <div><h2>Ciclos</h2><div class="sub" id="subTab"></div></div>
+      <div class="acoes"><button class="btn primary" id="btnCicNovo">+ Novo ciclo</button><button class="btn" id="btnCsv">Exportar CSV</button></div>
+    </div>
+    <div class="tbl"><table class="ciclos" id="tab"></table></div>
+    <div class="resImp" id="cicRes"></div>
+  </section>
+
+  <dialog id="dlgCiclo" class="dlgCiclo">
+    <form method="dialog" id="fCiclo">
+      <div class="head"><h2 id="dlgTit">Ciclo</h2><button class="btn" value="cancelar" formnovalidate aria-label="Fechar">×</button></div>
+      <p class="sub">Preencha com o RDO da Náutica. A dica embaixo de cada campo diz onde o apontador tirava a informação. Deixe em branco o que o RDO ainda não registrou (ex.: retorno) e complete quando chegar o RDO seguinte.</p>
+      <div class="gridCic">
+        <label>Ciclo nº <input type="number" name="numero" min="1" step="1" required></label>
+        <label>Batelão <input name="batelao" list="dlBat" required placeholder="TS12"><span class="dica">Nome no evento “Carregamento ciclo N – Batelão TSxx”.</span></label>
+        <label>RDO(s) nº <input name="rdo" placeholder="062-063"><span class="dica">Número do RDO. Se o ciclo atravessa dois dias, “062-063”.</span></label>
+        <label class="largo">Quadrantes <input name="quadrantes" placeholder="12A/15C"><span class="dica">Coluna “Área de dragagem” (TECON - WS - QUADRANTE-15C) das linhas de carregamento deste ciclo, separados por “/”. Linha sem quadrante: não invente; anote nas observações.</span><span class="aviso" id="cicQuadAviso"></span></label>
+        <label>Bacia <select name="bacia"><option>NORTE</option><option>SUL</option><option>NORTE / SUL</option></select><span class="dica">Preenchida pelos quadrantes.</span></label>
+        <label>Cota (m) <input type="number" name="cota" step="0.5" list="dlCota"><span class="dica">Cota do platô sendo dragado.</span></label>
+        <label>Início do carregamento <input type="datetime-local" name="inicio_carga" required><span class="dica">Início do 1º evento “(PRO) Carregamento ciclo N”. Se continua no RDO seguinte (“Continuidade carregamento”), vale o início do primeiro.</span></label>
+        <label>Fim do carregamento <input type="datetime-local" name="fim_carga"><span class="dica">Término do último “Carregamento / Continuidade carregamento ciclo N”, antes da manobra ou da conexão ao rebocador.</span></label>
+        <label>Saída para despejo <input type="datetime-local" name="saida"><span class="dica">Início do evento “(PRO) Manobra batelão TSxx saindo para despejo – Ciclo N”. Confira com o quadro “Horário de saída do batelão até a área de descarte”.</span></label>
+        <label>Despejo <input type="datetime-local" name="despejo"><span class="dica">Abertura da cisterna: 1º horário do quadro “Horário de abertura/fechamento da cisterna – TSxx”.</span></label>
+        <label>Retorno <input type="datetime-local" name="retorno"><span class="dica">Fim da atracação do batelão na TS3 (“Manobra de atracação…” ou fim do “Ciclo navegação”). Não é a saída da área de descarte.</span></label>
+        <label>Volume (m³) <input type="number" name="volume" min="0" step="1" placeholder="1200"><span class="dica">Item “3. Batelões” (Volume in situ), no RDO do dia do despejo. Em branco enquanto não despejar: o painel estima 1.200 m³ quando a carga termina.</span></label>
+        <label class="largo">Observações <textarea name="obs_rdo" rows="3" placeholder="Inconsistências do RDO, horários inferidos etc."></textarea></label>
+      </div>
+      <datalist id="dlBat"><option>TS12</option><option>TS13</option></datalist><datalist id="dlCota"></datalist>
+      <div class="resImp" id="cicVal"></div>
+      <div class="acoes" style="justify-content:flex-end;margin-top:10px"><button class="btn" value="cancelar" formnovalidate>Cancelar</button><button class="btn primary" id="btnCicSalvar" value="salvar">Salvar no Firebase</button></div>
+    </form>
+  </dialog>
+  </div>
+  <div class="tela" id="telaAtualizar" data-so="edicao" hidden>
+  <section class="card" style="margin-bottom:14px">
+    <h2>Firebase</h2>
+    <div class="sub" id="fbStatus">—</div>
+  </section>
+
+  <section class="card" style="margin-bottom:14px">
+    <h2>1. Ciclos de dragagem</h2>
+    <div class="sub">Planilhas da Náutica. O aferido (apontador) prevalece; a produção só preenche o que falta. O controle traz a batimetria para o fator de ajuste (se não vier, mantém o fator publicado).</div>
+    <div class="arqs">
+      <label class="arq">Aferido (apontador) <input type="file" id="arqAferido" accept=".xlsx,.xlsm"></label>
+      <label class="arq">Produção <input type="file" id="arqProducao" accept=".xlsx,.xlsm"></label>
+      <label class="arq">Controle de Dragagem <span class="sub">(opcional)</span> <input type="file" id="arqControle" accept=".xlsx,.xlsm"></label>
+    </div>
+    <div class="acoes"><button class="btn" id="btnConsolidar">Consolidar e pré-visualizar</button><button class="btn primary" id="btnPubCiclos" disabled>Publicar ciclos</button></div>
+    <div id="resCiclos" class="resImp"></div>
+  </section>
+
+  <section class="card" style="margin-bottom:14px">
+    <h2>2. Cronograma</h2>
+    <div class="sub">Extrato do P6 (com pesos) e memória de avanço (aba "Dragagem").</div>
+    <div class="arqs">
+      <label class="arq">Extrato do cronograma (P6) <input type="file" id="arqP6" accept=".xlsx,.xlsm"></label>
+      <label class="arq">Memória de avanço <input type="file" id="arqMemoria" accept=".xlsx,.xlsm"></label>
+    </div>
+    <div class="acoes"><button class="btn" id="btnLerCron">Ler e pré-visualizar</button><button class="btn primary" id="btnPubCron" disabled>Publicar cronograma</button></div>
+    <div id="resCron" class="resImp"></div>
+  </section>
+  </div>
+<div class="tela" id="telaAcessos" data-so="admin" hidden>
+  <section class="card">
+    <div class="head"><div><h2>Acessos</h2>
+      <div class="sub">O Painel é aberto a todos. Aqui você decide quem também vê o Cronograma e quem edita (vê tudo, publica planilhas, lança ciclos e batimetrias). Administradores também gerenciam esta lista.</div></div></div>
+    <form id="fAcesso" class="acoes" style="align-items:flex-end;margin-bottom:12px">
+      <label class="campo">E-mail <input type="email" name="email" required placeholder="nome@consorciosantadulce.com.br"></label>
+      <label class="campo">Nome <input name="nome" placeholder="opcional"></label>
+      <label class="campo">Acesso <select name="papel"></select></label>
+      <button class="btn primary">Adicionar</button>
+    </form>
+    <div id="acessosTab" style="overflow-x:auto"><p class="sub">Carregando…</p></div>
+    <div class="resImp" id="acessosRes"></div>
+    <p class="nota">Quem for cadastrado entra em <b>Entrar › Primeiro acesso</b>, cria a senha com o mesmo e-mail e confirma pelo link enviado. Sem a confirmação do e-mail o acesso não vale. Removido daqui, a pessoa volta a ver só o Painel.</p>
+  </section>
+  </div>
+</main>
+<div class="tip" id="tip"></div>
