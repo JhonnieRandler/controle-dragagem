@@ -66,10 +66,17 @@ cronograma é restrito. (`dados_dragagem.js` só tem o que o Painel já mostra.)
 
 Se o Firebase estiver vazio ou fora do ar, a página usa `dados_dragagem.js` e avisa no topo.
 
+### Endereço publicado
+GitHub Pages: **https://jhonnierandler.github.io/controle-dragagem/** (todos os caminhos do app são
+relativos, então funciona nessa subpasta; `.nojekyll` desliga o Jekyll do Pages).
+
 ### Ativar (uma vez, no console do Firebase)
 1. Authentication › Começar › Método de login › **E-mail/senha** › Ativar.
-2. Authentication › Configurações › Domínios autorizados: inclua o domínio onde o site fica.
+2. Authentication › Configurações › Domínios autorizados: inclua `jhonnierandler.github.io`.
 3. Firestore Database › Regras: cole `firestore.rules` › Publicar.
+4. Authentication › Modelos › (lápis) › Personalizar URL de ação:
+   `https://jhonnierandler.github.io/controle-dragagem/` — os links de confirmação e de senha nova
+   abrem no próprio painel (a rede da empresa bloqueia `otws-csd.firebaseapp.com`).
 
 ## Novo controle (outra aplicação)
 

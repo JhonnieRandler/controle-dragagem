@@ -39,6 +39,12 @@ service cloud.firestore {
         && request.resource.data.por == meuEmail()
         // ninguém tira o próprio acesso de administrador (evita ficar sem admin)
         && (email != meuEmail() || request.resource.data.papel == 'admin');
+      // cada um pode trocar só o próprio nome (papel continua igual)
+      allow update: if logado() && email == meuEmail()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nome', 'por', 'em'])
+        && request.resource.data.por == meuEmail()
+        && (request.resource.data.nome == null
+            || (request.resource.data.nome is string && request.resource.data.nome.size() <= 80));
       allow delete: if ehAdmin() && email != meuEmail();
     }
 
