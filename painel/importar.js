@@ -213,6 +213,14 @@ function diferencas(novo) {
   return { total: nv.length, novos, alterados, removidos };
 }
 
+/** ciclos lançados à mão no painel: a publicação da planilha não os sobrescreve */
+async function avisoManuais() {
+  try {
+    const m = await FB.ciclosManuais();
+    return m.size ? `<br><span class="tag warn">atenção</span> ${m.size} ciclo(s) lançado(s) no painel (${[...m.keys()].join(", ")}) serão mantidos como estão — a edição manual prevalece sobre a planilha.` : "";
+  } catch (e) { return ""; }
+}
+
 $("#btnConsolidar").onclick = async () => {
   try {
     const [af, pr, ctl] = await Promise.all([abrirXlsx($("#arqAferido")), abrirXlsx($("#arqProducao")), abrirXlsx($("#arqControle"))]);
@@ -223,7 +231,8 @@ $("#btnConsolidar").onclick = async () => {
     S.replay = null; carregarLinhas(ds.linhas, `PRÉ-VISUALIZAÇÃO (não publicada) · ${af.nome} + ${pr.nome}`, ds.meta);
     msg("#resCiclos", `<span class="ok">${d.total} ciclos consolidados</span> (${cont.aferido} aferidos, ${cont.misto} mistos, ${cont.producao} só produção) · `
       + `${ds.meta.divergencias.length} divergências · em relação ao que está carregado: <b>${d.novos}</b> novos, <b>${d.alterados}</b> alterados, <b>${d.removidos}</b> removidos.`
-      + `<br>O painel já mostra a prévia (abas Painel e Ciclos e aferição). Confira e clique em <b>Publicar ciclos</b>.`);
+      + `<br>O painel já mostra a prévia (abas Painel e Ciclos e aferição). Confira e clique em <b>Publicar ciclos</b>.`
+      + await avisoManuais());
     statusFirebase();
   } catch (e) { console.error(e); msg("#resCiclos", "Erro ao ler as planilhas: " + esc(e.message), "erro"); }
 };
@@ -234,10 +243,10 @@ $("#btnPubCiclos").onclick = async () => {
   const b = $("#btnPubCiclos"); b.disabled = true; msg("#resCiclos", "Publicando…");
   try {
     const r = await FB.publicarCiclos(ds);
-    FB.principal = await FB.lerControle(FB.ID); FB.origem = "firebase";
-    window.DRAGAGEM_PADRAO = ds; IMP.ciclos = null;
-    $("#fonte").textContent = `Firebase · ${r.total} ciclos · publicado agora`;
-    msg("#resCiclos", `Publicado: ${r.gravados} ciclos gravados${r.removidos ? `, ${r.removidos} removidos` : ""}.`, "ok");
+    IMP.ciclos = null;
+    await recarregarDoFirebase();          // relê do Firebase (inclui os ciclos lançados à mão, que foram mantidos)
+    msg("#resCiclos", `Publicado: ${r.gravados} ciclos gravados${r.removidos ? `, ${r.removidos} removidos` : ""}`
+      + (r.mantidos ? ` · ${r.mantidos} ciclo(s) lançado(s) no painel mantido(s)` : "") + ".", "ok");
   } catch (e) { console.error(e); msg("#resCiclos", "Falha ao publicar: " + esc(e.message) + (/permission/i.test(e.message) ? " — confira as regras do Firestore (firebase/firestore.rules)." : ""), "erro"); }
   statusFirebase();
 };
