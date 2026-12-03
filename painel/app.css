@@ -107,11 +107,27 @@ main{padding:16px 20px 40px;max-width:1500px;margin:0 auto}
 #mapaWrap{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px}
 @media (max-width:980px){#mapaWrap{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:600px){
-  header{padding:10px 14px} header h1{font-size:16px}
-  header>div:last-child{width:100%}
+  /* cabeçalho no celular: botões dividindo a largura por igual; conta numa linha própria
+     (foto, nome e papel em duas linhas à esquerda, Sair à direita) */
+  header{padding:12px 14px;gap:10px} header h1{font-size:16px;line-height:1.3}
+  header>div:last-child{width:100%;gap:8px!important}
+  header>div:last-child>.btn{flex:1 1 0;min-width:0;padding:8px 6px;text-align:center;white-space:nowrap}
+  .conta:has(.contaEu){flex:1 0 100%;flex-wrap:nowrap;justify-content:space-between;padding-top:10px;border-top:1px solid var(--line)}
+  .conta:has(.contaEu)>.btn{flex:0 0 auto;padding:8px 14px}
+  .conta:not(:has(.contaEu)){flex:1 1 0;min-width:0} .conta:not(:has(.contaEu))>.btn{width:100%;padding:8px 6px}
+  header .contaEu.lnk{flex:1;max-width:none;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;text-align:left}
+  header .contaEu .contaFoto{grid-row:span 2;width:34px;height:34px;margin:0}
+  header .contaNome{font-size:14px;color:var(--ink)}
+  header .contaPapel{font-size:12px;font-weight:600;color:var(--brand)} header .contaPapel::before{content:none}
   main{padding:12px 10px 32px}
-  .filters{padding:8px 10px;gap:8px 12px}
-  .filters label{min-width:0;max-width:100%}
+  /* filtros no celular: grade de 2 colunas; atalhos, agrupamento e data do ciclo na largura toda */
+  .filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:12px}
+  .filters label{min-width:0;max-width:100%;font-size:12px}
+  .filters>label:nth-child(3),.filters>label:nth-child(4),.filters>label:nth-child(9){grid-column:1/-1}
+  .filters input,.filters select{width:100%;min-width:0;box-sizing:border-box;padding:8px;font-size:14px;min-height:38px}
+  .filters .presets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .filters .presets .btn{padding:8px 4px;font-size:13px;text-align:center}
+  .filters .seg{width:100%;min-height:38px} .filters .seg button{flex:1 1 0;padding:8px 4px;font-size:14px}
   .card{padding:10px}
   .kpis{gap:8px}
   .kpi{padding:8px 10px} .kpi .v{font-size:20px}
@@ -232,4 +248,6 @@ table.ciclos tr:hover td{background:var(--chip)}
 tr.alterada td{background:var(--warn-bg)}
 .gBotao{display:flex;justify-content:center;min-height:44px;margin:6px 0 4px}.gBotao[hidden]{display:none}
 .contaFoto{width:22px;height:22px;border-radius:50%;vertical-align:middle;margin-right:6px}
-.contaEu.lnk{display:inline-flex;align-items:center;gap:0}
+.contaEu.lnk{display:inline-flex;align-items:center;gap:0;min-width:0}
+.contaNome,.contaPapel{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.contaPapel::before{content:"·";margin:0 5px;color:var(--muted);font-weight:400}

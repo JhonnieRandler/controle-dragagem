@@ -102,7 +102,7 @@ export function montar(ses, { comV = (u) => u } = {}) {
   }
   const papel = ses.papel ? NOME_PAPEL[ses.papel] : "sem acesso extra";
   const foto = ses.foto ? `<img class="contaFoto" src="${esc(ses.foto)}" alt="" referrerpolicy="no-referrer">` : "";
-  el.innerHTML = `<button class="lnk contaEu" id="btnPerfil" title="${esc(ses.email)}${ses.papel ? " — clique para mudar seu nome" : " — peça ao administrador para cadastrar este e-mail na aba Acessos"}">${foto}${esc(ses.nome || ses.email)} · <b>${esc(papel)}</b></button>`
+  el.innerHTML = `<button class="lnk contaEu" id="btnPerfil" title="${esc(ses.email)}${ses.papel ? " — clique para mudar seu nome" : " — peça ao administrador para cadastrar este e-mail na aba Acessos"}">${foto}<span class="contaNome">${esc(ses.nome || ses.email)}</span><b class="contaPapel">${esc(papel)}</b></button>`
     + `<button class="btn" id="btnSair">Sair</button>`;
   document.getElementById("btnSair").onclick = sair;
   document.getElementById("btnPerfil").onclick = () => { if (ses.papel) abrirPerfil(); };
