@@ -913,7 +913,7 @@ const COLS = [
   ["vol","Volume (m³)",c=>c.vol!=null?volDe(c):null,v=>fN(v)],["status","Situação",c=>c.status],
   ["fonte","Fonte",c=>c.orig ? FONTE_NOME[c.orig.fonte] : null],
 ];
-const FONTE_NOME = {aferido:"Aferido", misto:"Aferido + produção", producao:"Só produção"};
+const FONTE_NOME = {aferido:"Aferido", misto:"Aferido + produção", producao:"Só produção", manual:"Lançado no painel"};
 const esc = s => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;");
 function textoOrigem(c){
   const o = c.orig; if (!o) return "";
@@ -923,13 +923,13 @@ function renderAfericao(){
   const m = S.meta, card = $("#cardAfer");
   if (!m || !m.ciclos) { card.style.display = "none"; return; }
   card.style.display = "";
-  const cs = Object.entries(m.ciclos), cont = {aferido:0, misto:0, producao:0};
-  cs.forEach(([,v]) => cont[v.fonte]++);
+  const cs = Object.entries(m.ciclos), cont = {aferido:0, misto:0, producao:0, manual:0};
+  cs.forEach(([,v]) => { if (v.fonte in cont) cont[v.fonte]++; });
   const difs = m.divergencias || [], tempo = difs.filter(d => d.campo !== "Quadrantes"), quad = difs.filter(d => d.campo === "Quadrantes");
   $("#aferSub").innerHTML = `Aferido pelo apontador com os RDOs até o ciclo ${m.aferidos_ate} (<i>${esc(m.fontes.aferido)}</i>); complementado pela produção (<i>${esc(m.fontes.producao)}</i>). O valor aferido prevalece; a produção só preenche o que falta.`;
   const linhaFonte = (k, cor) => `<span><span class="dot" style="background:${cor}"></span>${FONTE_NOME[k]}: <b>${cont[k]}</b> ciclos</span>`;
-  const misto = cs.filter(([,v]) => v.fonte !== "aferido");
-  $("#aferCorpo").innerHTML = `<div class="legend" style="font-size:13px;color:var(--ink)">${linhaFonte("aferido","var(--s-norte)")}${linhaFonte("misto","var(--p-viagem)")}${linhaFonte("producao","var(--muted)")}</div>
+  const misto = cs.filter(([,v]) => v.fonte !== "aferido" && v.fonte !== "manual");
+  $("#aferCorpo").innerHTML = `<div class="legend" style="font-size:13px;color:var(--ink)">${linhaFonte("aferido","var(--s-norte)")}${linhaFonte("misto","var(--p-viagem)")}${linhaFonte("producao","var(--muted)")}${cont.manual ? linhaFonte("manual","var(--brand)") : ""}</div>
     <div class="grid2" style="margin:8px 0 0">
       <div><h2 style="font-size:13px">Horários e dados corrigidos na aferição (${tempo.length})</h2>
         <table class="ciclos"><tr><th>Ciclo</th><th>Campo</th><th>Produção</th><th>Aferido (usado)</th><th>Diferença</th></tr>
@@ -1008,8 +1008,10 @@ function renderTabela(cs){
     if (cc[0]==="bat") t = `<span class="dot" style="background:var(${COR_BAT[v]||"--s-ts12"})"></span>${v}`;
     if (cc[0]==="vol" && c.estimado) t += ` <span class="tag warn" title="Volume não lançado na planilha">estimado</span>`;
     if (cc[0]==="status") t = `<span class="tag">${v}</span>` + (c.avisos.length ? ` <span class="tag warn" title="${c.avisos.join("\n").replace(/"/g,"'")}">⚠ conferir</span>` : "");
-    if (cc[0]==="fonte" && v) t = `<span class="tag${c.orig.fonte==="aferido"?"":" warn"}" title="${esc(textoOrigem(c))}">${v}${textoOrigem(c) ? " ⓘ" : ""}</span>`;
+    if (cc[0]==="n") t = `${v}<button class="btn btnEd" data-ed="${v}" title="Editar o ciclo ${v}">✎</button>`;
+    if (cc[0]==="fonte" && v) t = `<span class="tag${c.orig.fonte==="aferido"||c.orig.fonte==="manual"?"":" warn"}" title="${esc(textoOrigem(c))}">${v}${textoOrigem(c) ? " ⓘ" : ""}</span>`;
     return `<td>${t}</td>`;}).join("")}</tr>`).join("")}</tbody>`;
+  $("#tab").querySelectorAll("[data-ed]").forEach(b => b.onclick = () => abrirCiclo(+b.dataset.ed));
   $("#tab").querySelectorAll("th").forEach(th => th.onclick = () => { const kk = th.dataset.k; S.sort = {k:kk, d: S.sort.k===kk ? -S.sort.d : 1}; renderTabela(filtrados()); });
 }
 if (EDICAO) $("#btnCsv").onclick = () => {
@@ -1018,6 +1020,125 @@ if (EDICAO) $("#btnCsv").onclick = () => {
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + linhas.join("\r\n")], {type:"text/csv"}));
   a.download = `ciclos_dragagem_${fIso(S.de)}_a_${fIso(S.ate)}.csv`; a.click();
 };
+
+/* ============ Edição pontual de um ciclo (secret.html) ============
+   Lança um ciclo novo ou corrige um existente a partir do RDO e grava só aquele documento no Firebase
+   (controles/dragagem/ciclos/{0089}, fonte "manual"). A publicação das planilhas mantém esses ciclos. */
+const CAMPOS_CIC = ["numero","batelao","rdo","quadrantes","bacia","cota","inicio_carga","fim_carga","saida","despejo","retorno","volume","obs_rdo"];
+const HORAS_CIC = [["inicio_carga","Início do carregamento"],["fim_carga","Fim do carregamento"],["saida","Saída para despejo"],["despejo","Despejo"],["retorno","Retorno"]];
+const NOME_CIC = {numero:"Ciclo", batelao:"Batelão", rdo:"RDO", quadrantes:"Quadrantes", bacia:"Bacia", cota:"Cota", volume:"Volume", obs_rdo:"Observações",
+  ...Object.fromEntries(HORAS_CIC)};
+const sIso = s => s == null ? null : window.FB.minIso(Math.round(s * 1440));          // serial (dias) -> "AAAA-MM-DDTHH:MM"
+const isoS = v => v ? window.FB.isoMin(v) / 1440 : null;
+let CIC = null;                                    // {novo, antes (documento original), extra}
+
+function docDoCiclo(c){
+  return {numero:c.n, batelao:c.bat || null, rdo:c.orig?.rdo ?? null, quadrantes:c.quadTxt || null, bacia:c.bacia || null, cota:c.cota,
+    inicio_carga:sIso(c.t.ini), fim_carga:sIso(c.t.fim), saida:sIso(c.t.sai), despejo:sIso(c.t.des), retorno:sIso(c.t.ret),
+    volume:c.estimado ? null : c.vol, obs_rdo:c.orig?.obs ?? null, notas:c.orig?.notas || [], correcoes:c.orig?.correcoes || []};
+}
+function baciaDosQuadrantes(txt){
+  const bl = new Set(lerQuadrantes(txt).lista.map(q => window.MAPA_BASE?.malha?.[q]?.bloco).filter(Boolean).map(b => b.toUpperCase()));
+  return bl.size === 2 ? "NORTE / SUL" : bl.size === 1 ? [...bl][0] : null;
+}
+function abrirCiclo(n){
+  if (!window.FB?.salvarCiclo) { $("#cicRes").innerHTML = `<span class="erro">Firebase indisponível ou página antiga em cache.</span> Recarregue com Ctrl+Shift+R.`; return; }
+  const cs = S.dados.ciclos, c = n != null ? cs.find(x => x.n === n) : null;
+  let d;
+  if (c) d = docDoCiclo(c);
+  else {                                           // novo: próximo número, o outro batelão, mesmo local do último ciclo
+    const ult = [...cs].sort((a,b) => b.n - a.n)[0], bats = [...new Set(cs.map(x => x.bat))].sort();
+    const outro = ult && bats.length === 2 ? bats.find(b => b !== ult.bat) : ult?.bat;
+    d = {numero:(ult?.n || 0) + 1, batelao:outro || "", bacia:ult?.bacia || "NORTE", cota:ult?.cota ?? null, notas:[], correcoes:[]};
+  }
+  CIC = {novo: !c, antes: c ? d : null, extra: {notas: d.notas || [], correcoes: d.correcoes || []}};
+  const f = $("#fCiclo");
+  CAMPOS_CIC.forEach(k => { f.elements[k].value = d[k] ?? ""; });
+  f.elements.numero.readOnly = !!c;
+  $("#dlCota").innerHTML = [...new Set(cs.map(x => x.cota).filter(v => v != null))].map(v => `<option value="${v}">`).join("");
+  $("#dlgTit").textContent = c ? `Editar ciclo ${c.n}` : "Novo ciclo";
+  validarCiclo(); $("#dlgCiclo").showModal();
+  (c ? f.elements.quadrantes : f.elements.inicio_carga).focus();
+}
+function lerFormCiclo(){
+  const f = $("#fCiclo").elements, txt = k => f[k].value.trim() || null, num = k => f[k].value === "" ? null : +f[k].value;
+  const qt = txt("quadrantes"), ql = lerQuadrantes(qt);
+  const d = {numero:num("numero"), batelao:(txt("batelao") || "").toUpperCase().replace(/\s+/g,"") || null, rdo:txt("rdo"),
+    quadrantes: qt && !ql.erros.length ? ql.lista.join("/") : qt,
+    bacia:txt("bacia"), cota:num("cota"), volume:num("volume"), obs_rdo:txt("obs_rdo")};
+  HORAS_CIC.forEach(([k]) => d[k] = f[k].value || null);
+  return d;
+}
+function validarCiclo(){
+  const d = lerFormCiclo(), erros = [], avisos = [];
+  if (!(Number.isInteger(d.numero) && d.numero > 0)) erros.push("número do ciclo inválido");
+  else if (CIC?.novo && S.dados.ciclos.some(c => c.n === d.numero)) erros.push(`o ciclo ${d.numero} já existe — use o ✎ dele na tabela`);
+  if (!d.batelao) erros.push("informe o batelão");
+  if (!d.inicio_carga) erros.push("informe o início do carregamento");
+  const q = lerQuadrantes(d.quadrantes);
+  if (!d.quadrantes) avisos.push("sem quadrante: o ciclo não aparece no mapa");
+  if (q.erros.length) avisos.push(`quadrante não reconhecido: ${q.erros.join(", ")}`);
+  const fora = q.lista.filter(x => window.MAPA_BASE?.malha && !window.MAPA_BASE.malha[x]);
+  if (fora.length) avisos.push(`quadrante fora da malha do mapa: ${fora.join(", ")}`);
+  $("#cicQuadAviso").textContent = q.erros.length || fora.length ? "Confira: " + [...q.erros, ...fora].join(", ") : "";
+  // sequência: cada horário depois do anterior; um horário sem o anterior é erro (ex.: saída sem fim de carga)
+  let ant = null;
+  HORAS_CIC.forEach(([k, nome], i) => {
+    const v = isoS(d[k]);
+    if (v == null) return;
+    const falta = HORAS_CIC.slice(0, i).filter(([kk]) => !d[kk]).map(([,n]) => n.toLowerCase());
+    if (falta.length) erros.push(`${nome} preenchido sem ${falta.join(", ")}`);
+    if (ant && v < ant.v) erros.push(`${nome} (${fDH(v)}) antes de ${ant.nome.toLowerCase()} (${fDH(ant.v)})`);
+    else if (ant && (v - ant.v) * 24 > 36) avisos.push(`${fN((v - ant.v) * 24, 1)} h entre ${ant.nome.toLowerCase()} e ${nome.toLowerCase()} — confira a data`);
+    ant = {v, nome};
+  });
+  if (d.despejo && d.volume == null) avisos.push("despejado sem volume: o painel estima 1.200 m³");
+  if (d.volume != null && !d.despejo) avisos.push("volume lançado antes do despejo");
+  // o mesmo batelão não pode começar a carregar antes de voltar do ciclo anterior dele
+  const ini = isoS(d.inicio_carga);
+  const prev = ini == null ? null : S.dados.ciclos.filter(c => c.bat === d.batelao && c.n < d.numero).sort((a,b) => b.n - a.n)[0];
+  if (prev?.t.ret != null && ini < prev.t.ret) avisos.push(`o ${d.batelao} só voltou do ciclo ${prev.n} em ${fDH(prev.t.ret)}`);
+  $("#cicVal").innerHTML = (erros.length ? `<span class="erro">Corrija antes de salvar:</span><ul>${erros.map(e => `<li>${esc(e)}</li>`).join("")}</ul>` : "")
+    + (avisos.length ? `<span class="tag warn">confira</span><ul>${avisos.map(e => `<li>${esc(e)}</li>`).join("")}</ul>` : "");
+  $("#btnCicSalvar").disabled = erros.length > 0;
+  return {d, erros};
+}
+async function recarregarDoFirebase(){
+  const d = await window.FB.lerDragagem({completo: true});
+  window.FB.aplicarNoPainel(d, true);
+  Object.assign(window.FB, {principal: d.principal, origem: "firebase", erro: null});
+  const {de, ate} = S; iniciarPadrao();
+  if (de != null && ate != null) { S.de = Math.max(de, S.min); S.ate = Math.max(ate, S.de); render(); }
+}
+async function salvarCiclo(){
+  const {d, erros} = validarCiclo(); if (erros.length) return;
+  const agora = new Date().toLocaleString("pt-BR", {dateStyle:"short", timeStyle:"short"});
+  const notas = (CIC.extra.notas || []).filter(x => !/produção|posterior à aferição|no painel em/i.test(x));
+  notas.push(`${CIC.novo ? "Lançado" : "Editado"} no painel em ${agora}` + (d.rdo ? ` (RDO ${d.rdo})` : ""));
+  const doc = {...d, volume_ajustado: null, notas, correcoes: CIC.extra.correcoes || []};
+  const alterados = CIC.antes ? CAMPOS_CIC.filter(k => String(CIC.antes[k] ?? "") !== String(doc[k] ?? "")).map(k => NOME_CIC[k]) : ["novo ciclo"];
+  if (!alterados.length) { $("#dlgCiclo").close(); $("#cicRes").textContent = `Ciclo ${d.numero}: nada mudou.`; return; }
+  const b = $("#btnCicSalvar"); b.disabled = true; b.textContent = "Salvando…";
+  try {
+    await window.FB.salvarCiclo(doc, alterados);
+    $("#dlgCiclo").close();
+    await recarregarDoFirebase();
+    $("#cicRes").innerHTML = `<span class="ok">Ciclo ${d.numero} salvo no Firebase</span> (${alterados.map(esc).join(", ")}).`;
+  } catch (e) {
+    console.error(e);
+    $("#cicVal").innerHTML = `<span class="erro">Erro ao salvar:</span> ${esc(e.message || e)}` + (/permission/i.test(e.message) ? " — confira as regras do Firestore." : "");
+  } finally { b.disabled = false; b.textContent = "Salvar no Firebase"; }
+}
+if (EDICAO) {
+  $("#btnCicNovo").onclick = () => abrirCiclo(null);
+  const f = $("#fCiclo");
+  f.addEventListener("input", e => {
+    if (e.target.name === "quadrantes") { const b = baciaDosQuadrantes(e.target.value); if (b) f.elements.bacia.value = b; }
+    if (e.target.name === "despejo" && e.target.value && f.elements.volume.value === "") f.elements.volume.value = 1200;
+    validarCiclo();
+  });
+  f.addEventListener("submit", e => { if (e.submitter?.value === "salvar") { e.preventDefault(); salvarCiclo(); } });
+}
 
 /* ============ Eventos ============ */
 function seg(id, prop, cb){ $(id).querySelectorAll("button").forEach(b => b.onclick = () => {

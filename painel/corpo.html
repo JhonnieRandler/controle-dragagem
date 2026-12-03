@@ -176,10 +176,36 @@
   <section class="card">
     <div class="head">
       <div><h2>Ciclos</h2><div class="sub" id="subTab"></div></div>
-      <button class="btn" id="btnCsv">Exportar CSV</button>
+      <div class="acoes"><button class="btn primary" id="btnCicNovo">+ Novo ciclo</button><button class="btn" id="btnCsv">Exportar CSV</button></div>
     </div>
     <div class="tbl"><table class="ciclos" id="tab"></table></div>
+    <div class="resImp" id="cicRes"></div>
   </section>
+
+  <dialog id="dlgCiclo" class="dlgCiclo">
+    <form method="dialog" id="fCiclo">
+      <div class="head"><h2 id="dlgTit">Ciclo</h2><button class="btn" value="cancelar" formnovalidate aria-label="Fechar">×</button></div>
+      <p class="sub">Preencha com o RDO da Náutica. A dica embaixo de cada campo diz onde o apontador tirava a informação. Deixe em branco o que o RDO ainda não registrou (ex.: retorno) e complete quando chegar o RDO seguinte.</p>
+      <div class="gridCic">
+        <label>Ciclo nº <input type="number" name="numero" min="1" step="1" required></label>
+        <label>Batelão <input name="batelao" list="dlBat" required placeholder="TS12"><span class="dica">Nome no evento “Carregamento ciclo N – Batelão TSxx”.</span></label>
+        <label>RDO(s) nº <input name="rdo" placeholder="062-063"><span class="dica">Número do RDO. Se o ciclo atravessa dois dias, “062-063”.</span></label>
+        <label class="largo">Quadrantes <input name="quadrantes" placeholder="12A/15C"><span class="dica">Coluna “Área de dragagem” (TECON - WS - QUADRANTE-15C) das linhas de carregamento deste ciclo, separados por “/”. Linha sem quadrante: não invente; anote nas observações.</span><span class="aviso" id="cicQuadAviso"></span></label>
+        <label>Bacia <select name="bacia"><option>NORTE</option><option>SUL</option><option>NORTE / SUL</option></select><span class="dica">Preenchida pelos quadrantes.</span></label>
+        <label>Cota (m) <input type="number" name="cota" step="0.5" list="dlCota"><span class="dica">Cota do platô sendo dragado.</span></label>
+        <label>Início do carregamento <input type="datetime-local" name="inicio_carga" required><span class="dica">Início do 1º evento “(PRO) Carregamento ciclo N”. Se continua no RDO seguinte (“Continuidade carregamento”), vale o início do primeiro.</span></label>
+        <label>Fim do carregamento <input type="datetime-local" name="fim_carga"><span class="dica">Término do último “Carregamento / Continuidade carregamento ciclo N”, antes da manobra ou da conexão ao rebocador.</span></label>
+        <label>Saída para despejo <input type="datetime-local" name="saida"><span class="dica">Início do evento “(PRO) Manobra batelão TSxx saindo para despejo – Ciclo N”. Confira com o quadro “Horário de saída do batelão até a área de descarte”.</span></label>
+        <label>Despejo <input type="datetime-local" name="despejo"><span class="dica">Abertura da cisterna: 1º horário do quadro “Horário de abertura/fechamento da cisterna – TSxx”.</span></label>
+        <label>Retorno <input type="datetime-local" name="retorno"><span class="dica">Fim da atracação do batelão na TS3 (“Manobra de atracação…” ou fim do “Ciclo navegação”). Não é a saída da área de descarte.</span></label>
+        <label>Volume (m³) <input type="number" name="volume" min="0" step="1" placeholder="1200"><span class="dica">Item “3. Batelões” (Volume in situ), no RDO do dia do despejo. Em branco enquanto não despejar: o painel estima 1.200 m³ quando a carga termina.</span></label>
+        <label class="largo">Observações <textarea name="obs_rdo" rows="3" placeholder="Inconsistências do RDO, horários inferidos etc."></textarea></label>
+      </div>
+      <datalist id="dlBat"><option>TS12</option><option>TS13</option></datalist><datalist id="dlCota"></datalist>
+      <div class="resImp" id="cicVal"></div>
+      <div class="acoes" style="justify-content:flex-end;margin-top:10px"><button class="btn" value="cancelar" formnovalidate>Cancelar</button><button class="btn primary" id="btnCicSalvar" value="salvar">Salvar no Firebase</button></div>
+    </form>
+  </dialog>
   </div>
   <div class="tela" id="telaAtualizar" data-so="edicao" hidden>
   <section class="card" style="margin-bottom:14px">

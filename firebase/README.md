@@ -26,7 +26,7 @@ controles/
   │                                   → fator de ajuste por período (calculado no painel)
   ├─ ciclos/0001 … 0090          ← um doc por ciclo: bacia, quadrantes, cota, batelao,
   │                                 inicio_carga, fim_carga, saida, despejo, retorno ("AAAA-MM-DDTHH:MM"),
-  │                                 volume, volume_ajustado, fonte, rdo, obs_rdo, notas[], correcoes[]
+  │                                 volume, volume_ajustado, fonte (aferido|misto|producao|manual), rdo, obs_rdo, notas[], correcoes[]
   ├─ cronograma/A1240 …          ← uma atividade do P6 por doc (datas "AAAA-MM-DD", vol, peso,
   │                                 memória, critério de apropriação: bloco/letras)
   ├─ registros/afericao          ← divergências aferido × produção
@@ -43,6 +43,9 @@ conversão de horário entre navegadores.
   cronograma nem aferição, não tem botões de carga.
 - `secret.html` — **edição**: Painel, Cronograma, Ciclos e aferição e **Atualizar dados**
   (consolida as planilhas no navegador, mostra a prévia e publica).
+  Na aba Ciclos e aferição, **+ Novo ciclo** e o ✎ de cada linha lançam/corrigem um ciclo a partir do
+  RDO e gravam só aquele documento (`fonte: "manual"`, `editado_em`). Ao publicar as planilhas, os
+  ciclos `manual` são mantidos (a edição no painel prevalece).
 
 Se o Firebase estiver vazio ou fora do ar, as duas páginas usam os arquivos locais
 `dados_dragagem.js` / `cronograma_dragagem.js` e avisam no topo.

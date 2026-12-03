@@ -145,11 +145,22 @@ export function aplicarNoPainel(d, completo) {
 /* ---------- publicação (secret.html) ---------- */
 const nomeDoc = (c) => String(c.numero).padStart(4, "0");
 
-/** Publica os ciclos carregados no painel ({linhas, meta}): substitui a coleção inteira. */
+/** Ciclos lançados/editados à mão no painel (fonte "manual"), por número. */
+export async function ciclosManuais() {
+  const docs = await lerColecao(ID, "ciclos", "numero");
+  return new Map(docs.filter((d) => d.fonte === "manual").map(({ _id, ...d }) => [d.numero, d]));
+}
+
+/** Publica os ciclos carregados no painel ({linhas, meta}): substitui a coleção inteira.
+    Ciclos lançados à mão no painel (fonte "manual") são mantidos — a edição manual prevalece sobre a planilha. */
 export async function publicarCiclos(dataset) {
-  const ciclos = ciclosDeLinhas(dataset.linhas, dataset.meta), cfg = cfgDeLinhas(dataset.linhas), m = dataset.meta || {};
+  const manuais = await ciclosManuais();
+  const doPainel = ciclosDeLinhas(dataset.linhas, dataset.meta), cfg = cfgDeLinhas(dataset.linhas), m = dataset.meta || {};
+  const nums = new Set(doPainel.map((c) => c.numero));
+  const ciclos = [...doPainel.map((c) => manuais.get(c.numero) || c), ...[...manuais.values()].filter((c) => !nums.has(c.numero))];
   if (!ciclos.length) throw new Error("nenhum ciclo para publicar");
   const r = await substituirColecao(ID, "ciclos", ciclos, nomeDoc);
+  r.mantidos = manuais.size;
   await gravarDoc(ID, "registros", "afericao", { divergencias: m.divergencias || [], aferidos_ate: m.aferidos_ate ?? null, atualizado_em: serverTimestamp() });
   const fontes = m.fontes || {};
   await atualizarControle(ID, {
@@ -171,6 +182,19 @@ export async function publicarCronograma(cr) {
   });
   await registrarPublicacao(ID, { tipo: "cronograma", quantidade: cr.atividades.length, removidos: r.removidos, arquivos: [cr.fonte, cr.memoria].filter(Boolean) });
   return { ...r, total: cr.atividades.length };
+}
+
+/** Grava um ciclo lançado/editado no painel (documento completo, fonte "manual").
+    alterados = nomes dos campos que mudaram (vai para o histórico de publicações). */
+export async function salvarCiclo(ciclo, alterados = []) {
+  if (!(ciclo.numero > 0)) throw new Error("número do ciclo inválido");
+  const doc = { ...ciclo, fonte: "manual", editado_em: serverTimestamp() };
+  Object.keys(doc).forEach((k) => doc[k] === undefined && (doc[k] = null));
+  await gravarDoc(ID, "ciclos", nomeDoc(ciclo), doc);
+  const total = (await lerColecao(ID, "ciclos")).length;
+  await atualizarControle(ID, { ciclos: { total, publicado_em: serverTimestamp() } });   // merge: mantém os outros campos
+  await registrarPublicacao(ID, { tipo: "ciclo", numero: ciclo.numero, rdo: ciclo.rdo || null, campos: alterados, arquivos: [] });
+  return { total };
 }
 
 /** Grava a lista de batimetrias ([{data "AAAA-MM-DD", volume, tipo "acumulado"|"periodo", obs}]). */
