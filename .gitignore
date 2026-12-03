@@ -1,0 +1,49 @@
+# ---------------------------------------------------------------------------
+# Controle de Dragagem — o que NÃO vai para o git
+# ---------------------------------------------------------------------------
+
+# Cronograma gerado localmente (gerar_cronograma.py). O cronograma é restrito
+# (só quem tem acesso no painel); num arquivo do repositório/site ele ficaria público.
+cronograma_dragagem.js
+
+# Desenhos do projeto (DXF/DWG/imagens da topografia e do executivo): pesados
+# (o executivo tem ~38 MB) e são documentos de engenharia da obra.
+# gerar_mapa_base.py lê daqui; o resultado (mapa_base.js) vai para o git.
+cad/
+*.dwg
+*.dxf
+
+# Fontes brutas da obra que alguém possa largar na pasta: planilhas da Náutica,
+# RDOs, memoriais, extratos do P6.
+*.xlsx
+*.xlsm
+*.xls
+*.csv
+*.pdf
+
+# Arquivos temporários do Office (planilha aberta)
+~$*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.env.*
+
+# Firebase CLI (se um dia usar firebase deploy/emuladores)
+.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+
+# Configurações locais do Claude Code e de editores
+.claude/settings.local.json
+.vscode/
+.idea/
+
+# Sistema
+Thumbs.db
+desktop.ini
+.DS_Store
