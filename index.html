@@ -4,7 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Controle de Dragagem</title>
-<link rel="stylesheet" href="painel/app.css">
+<!-- versão dos arquivos do painel: ao publicar uma alteração, troque o número aqui E no secret.html/index.html
+     (força o navegador a baixar a versão nova em vez de usar a do cache) -->
+<script type="importmap">{"imports":{
+  "./firebase/firebase-init.js":"./firebase/firebase-init.js?v=2026.12.03",
+  "./firebase/controles.js":"./firebase/controles.js?v=2026.12.03",
+  "./firebase/dragagem.js":"./firebase/dragagem.js?v=2026.12.03"}}</script>
+<link rel="stylesheet" href="painel/app.css?v=2026.12.03">
 <!-- tema salvo aplicado já no carregamento (antes do Firebase), para não piscar o tema errado -->
 <script>try { const t = localStorage.getItem("dragagem.tema"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
@@ -13,7 +19,7 @@
 <!-- Página de leitura: só o Painel. Dados do Firebase (controles/dragagem). -->
 <body data-modo="leitura">
 <div id="app"></div>
-<script src="painel/esqueleto.js"></script>
-<script type="module" src="painel/iniciar.js"></script>
+<script src="painel/esqueleto.js?v=2026.12.03"></script>
+<script type="module" src="painel/iniciar.js?v=2026.12.03"></script>
 </body>
 </html>

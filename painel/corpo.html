@@ -34,6 +34,7 @@
   <div id="alertas" data-so="edicao"></div>
   <div class="tela" id="telaPainel">
   <section class="kpis" id="kpis"></section>
+    <div class="notaBat" id="notaBat"></div>
 
   <section class="card" style="margin-bottom:14px">
     <div class="head">
@@ -58,7 +59,6 @@
       </div>
       <div class="det" id="detalhe"><div class="sub">Clique num quadrante para ver os ciclos.</div></div>
     </div>
-    <div class="nota" id="mapaNota"></div>
   </section>
 
   <section class="grid2">
@@ -155,6 +155,17 @@
   </section>
   </div>
   <div class="tela" id="telaDados" data-so="edicao" hidden>
+
+  <section class="card" id="cardBat" style="margin-bottom:14px">
+    <div class="head">
+      <div><h2>Batimetrias e fator de ajuste</h2>
+        <div class="sub">Cada batimetria corrige os ciclos iniciados desde a batimetria anterior até a véspera dela (fator = medido ÷ nominal do período). Depois da última, vale o fator acumulado (todo o medido ÷ todo o nominal).</div></div>
+      <div class="acoes"><button class="btn" id="btnBatAdd">+ Batimetria</button><button class="btn primary" id="btnBatSalvar">Salvar no Firebase</button></div>
+    </div>
+    <div id="batTab" style="overflow-x:auto"></div>
+    <div class="resImp" id="batEstado"></div>
+    <div class="resImp" id="batRes"></div>
+  </section>
 
   <section class="card" id="cardAfer" style="margin-bottom:14px;display:none">
     <h2>Aferição dos dados</h2>

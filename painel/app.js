@@ -9,9 +9,6 @@ if (!EDICAO) document.querySelectorAll('[data-so="edicao"]').forEach(e => e.remo
 const VOLUME_PROJETO = (window.CRONOGRAMA?.atividades || []).filter(a => a.tipo === "dragagem").reduce((s, a) => s + (a.vol || 0), 0)
   || window.RESUMO_DRAGAGEM?.volume_previsto || 258000;
 const FONTE_PREVISTO = window.CRONOGRAMA || window.RESUMO_DRAGAGEM?.volume_previsto ? "cronograma / memória de avanço" : "memorial de cálculo";
-const MEDICOES = [               // TABELA_ACOMPANHAMENTO_LH.pdf (01.HID.019_26)
-  {lh:"LH_01", data:"27/10/2026", dragado:25188.00, assoreado:2406.40, resultante:22781.60}
-];
 const FASES = [
   {k:"carga",   n:"Carregamento",        c:"--p-carga"},
   {k:"espera",  n:"Espera",              c:"--p-espera"},
@@ -127,6 +124,52 @@ function interpretar(linhas){
   return {cfg, ciclos};
 }
 
+/* ============ Batimetrias: fator de ajuste por período ============
+   Cada batimetria (data + volume medido) corrige os ciclos iniciados entre a batimetria
+   anterior (inclusive) e a véspera dela: fator = volume medido no período ÷ volume nominal do período.
+   Ciclos depois da última batimetria usam o fator ACUMULADO (todo o medido ÷ todo o nominal até a
+   última batimetria), mais estável que o fator de um período só. O volume pode ser lançado acumulado (desde o
+   início da dragagem) ou só do período. */
+let BAT = null;                       // lista em uso: [{data (serial), volume, tipo: "acumulado"|"periodo", obs}]
+let BAT_SALVA = null;                 // cópia do que está publicado, para saber se há alterações
+const batJson = l => JSON.stringify((l||[]).map(b => [b.data, b.volume, b.tipo, b.obs || ""]));
+function batimetriasIniciais(D){
+  if (Array.isArray(window.BATIMETRIAS)) return window.BATIMETRIAS.map(b => ({...b}));
+  // legado (antes do cadastro): um resultado + nominal acumulado; data = dia em que o nominal atingiu o acumulado
+  const cfg = D.cfg; if (!cfg.batimetria || !cfg.acumulado) return [];
+  const cs = D.ciclos.filter(c => c.vol != null && c.t.fim != null).sort((a,b) => a.t.fim - b.t.fim);
+  let s = 0; const c = cs.find(c => (s += c.vol) >= cfg.acumulado - 1e-6);
+  return c ? [{data: Math.floor(c.t.fim), volume: cfg.batimetria, tipo: "acumulado", obs: "", legado: true}] : [];
+}
+function calcularPeriodos(ciclos, bats){
+  const lista = bats.filter(b => b.data != null && b.volume > 0).sort((a,b) => a.data - b.data);
+  const per = []; let acuAnt = 0, dAnt = -Infinity, totMed = 0, totNom = 0;
+  for (const b of lista){
+    const acu = b.tipo === "periodo" ? acuAnt + b.volume : b.volume, medido = acu - acuAnt;
+    const cs = ciclos.filter(c => c.vol != null && (c.t.ini ?? c.t.fim) >= dAnt && (c.t.ini ?? c.t.fim) < b.data);
+    const nom = cs.reduce((s,c) => s + c.vol, 0);
+    const fator = nom > 0 && medido > 0 ? medido / nom : null;
+    per.push({b, de: dAnt, ate: b.data, medido, acu, nom, n: cs.length, fator});
+    acuAnt = acu; dAnt = b.data; if (fator) { totMed += medido; totNom += nom; }
+  }
+  const depois = ciclos.filter(c => c.vol != null && (c.t.ini ?? c.t.fim) >= dAnt);
+  return {per, fAcu: totNom > 0 ? totMed / totNom : null, desde: per.length ? dAnt : null, nDepois: depois.length, nomDepois: depois.reduce((s,c) => s + c.vol, 0)};
+}
+function aplicarBatimetrias(){
+  const D = S.dados;
+  if (!BAT) { BAT = batimetriasIniciais(D); BAT_SALVA = Array.isArray(window.BATIMETRIAS) ? batJson(BAT) : null; }
+  const P = D.bat = calcularPeriodos(D.ciclos, BAT);
+  for (const c of D.ciclos){
+    if (c.volAj0 === undefined) c.volAj0 = c.volAj;
+    if (c.vol == null) { c.fator = null; continue; }
+    if (!P.per.length) { c.volAj = c.volAj0; c.fator = c.vol && c.volAj0 != null ? c.volAj0 / c.vol : null; continue; }
+    const r = c.t.ini ?? c.t.fim, p = P.per.find(p => r >= p.de && r < p.ate);
+    c.per = p || null;                                    // null = depois da última batimetria (estimado)
+    c.fator = p?.fator ?? P.fAcu;
+    c.volAj = c.fator ? c.vol * c.fator : null;
+  }
+}
+
 /* ============ Estado ============ */
 const S = {dados:null, fonte:"", de:null, ate:null, grupo:"dia", bacia:"", bat:"", cota:"", vol:"aj", ref:"ini",
   mMet:"vol", mEsc:"per", sel:null, replay:null, sort:{k:"n", d:1}};
@@ -134,6 +177,7 @@ const charts = {};
 
 function carregarLinhas(linhas, fonte, meta){
   S.dados = interpretar(linhas);
+  aplicarBatimetrias();
   S.meta = meta || null;
   S.dados.ciclos.forEach(c => c.orig = meta?.ciclos?.[c.n] || null);
   S.fonte = fonte;
@@ -190,7 +234,7 @@ function render(){
   $("#fDe").value = fIso(S.de); $("#fAte").value = fIso(S.ate);
   const cs = filtrados();
   S.janela = janelaProd(); renderKpis(cs); renderCharts(cs); prepararReplay(); renderMapa(); renderDetalhe(); renderGantt(cs);
-  if (EDICAO) { renderAlertas(); renderCronograma(); renderFases(); renderAfericao(); renderTabela(cs); }
+  if (EDICAO) { renderAlertas(); renderCronograma(); renderFases(); renderBatimetrias(); renderAfericao(); renderTabela(cs); }
 }
 
 function renderAlertas(){
@@ -212,6 +256,20 @@ function prodPrevista(B){
   if (!B) return ["Produtividade prevista", "—", "sem cronograma"];
   return ["Produtividade prevista", fN(VOLUME_PROJETO / B.dias) + " m³/dia", `baseline: ${B.dias} dias`, null,
     `${fN(VOLUME_PROJETO)} m³ do cronograma ÷ ${B.dias} dias da baseline (${fData(B.ini)} a ${fData(B.fim)}), operação 24 h.`];
+}
+/* nota abaixo dos cards: quais batimetrias corrigem os volumes exibidos (conforme o filtro de datas) */
+function renderNotaBat(cs, corte){
+  const el = $("#notaBat"); if (!el) return;
+  if (S.vol !== "aj") { el.innerHTML = `Volumes <b>nominais</b> (1.200 m³ por carga), sem correção pela batimetria.`; return; }
+  const P = S.dados.bat;
+  if (!P || !P.per.length) { el.innerHTML = `Volumes ajustados pelo fator da planilha (sem batimetria cadastrada).`; return; }
+  // ciclos do período filtrado + acumulado até a data de corte (card de avanço)
+  const usados = S.dados.ciclos.filter(c => c.vol != null && (c.t.ini ?? c.t.fim) < corte + 1);
+  const pers = [...new Set(usados.map(c => c.per).filter(Boolean))].sort((a,b) => a.ate - b.ate);
+  const nome = p => `<b>${p.b.obs ? esc(p.b.obs) + " · " : ""}${fData(p.ate)}</b> (${fN(p.fator * 100, 1)}%)`;
+  const est = cs.filter(c => c.vol != null && !c.per).length || usados.filter(c => !c.per).length;
+  el.innerHTML = `<span class="ico">✓</span> Volumes ajustados aferidos com ${pers.length > 1 ? "as batimetrias" : "a batimetria"} ${pers.length > 1 ? pers.slice(0, -1).map(nome).join(", ") + " e " + nome(pers.at(-1)) : pers.map(nome).join("")}`
+    + (est ? `. <span class="est">${est} ciclo(s) depois de ${fData(P.desde)} ainda sem batimetria: fator acumulado de ${fN(P.fAcu * 100, 1)}% (estimativa).</span>` : ".");
 }
 function renderKpis(cs){
   const comVol = cs.filter(c => c.vol != null);       // médias só com ciclos que já têm volume apontado
@@ -240,7 +298,7 @@ function renderKpis(cs){
 
   const k = [
     ["Volume no período", fN(vol) + " m³", aj ? `nominal ${fN(volNom)} m³` : `${comVol.length} cargas`, null,
-      aj ? `Volume nominal × fator da batimetria (${fN((S.dados.cfg.fator||0)*100,1)}%).` : "Cargas de 1.200 m³."],
+      aj ? `Volume nominal × fator da batimetria do período de cada ciclo (média ${fN(volNom ? vol / volNom * 100 : 0,1)}%).` : "Cargas de 1.200 m³."],
     ["Ciclos", fN(cs.length), `${completos} completos · ${cs.length - completos} em andamento`],
     ["Produtividade", fN(ritmo) + " m³/dia", `${dias} dias · ${fN(comVol.length / dias,2)} ciclos/dia`, null,
       `Ciclos com volume apontado, de ${fData(J.ini)} a ${fData(J.fim)} (dias corridos; dias antes do 1º ciclo não contam).`],
@@ -248,7 +306,7 @@ function renderKpis(cs){
     ["Ciclos restantes", cicRest != null ? "~" + fN(cicRest) : "—", porCiclo ? `${fN(porCiclo)} m³ por ciclo (${aj ? "ajustado" : "nominal"})` : "sem ciclos com volume", null,
       porCiclo ? `${fN(resta)} m³ restantes ÷ ${fN(porCiclo)} m³ (média ${aj ? "ajustada" : "nominal"} de ${todos.length} ciclos até ${fData(corte)}).` : null],
     ["Previsão de término", prev ? fData(prev) : "—", prev ? "no ritmo do período" : (ritmo > 0 ? "sem filtros de bacia/batelão/cota" : "sem produção no período")],
-    ["Carregamento médio", fHr(tCarga), tCarga ? `${fN(1200 * (aj ? (S.dados.cfg.fator||1) : 1) / tCarga)} m³/h` : "—"],
+    ["Carregamento médio", fHr(tCarga), tCarga ? `${fN(1200 * (aj && volNom ? vol / volNom : 1) / tCarga)} m³/h` : "—"],
     ["Ciclo completo médio", fHr(tTot), "carga ao retorno"],
   ];
   const tag = dPP == null ? "" : `<span class="dtag ${dPP >= 0 ? "pos" : "neg"}">${dPP >= 0 ? "+" : "−"}${fN(Math.abs(dPP),1)} p.p. ${dPP >= 0 ? "à frente" : "atrás"}</span>`;
@@ -261,6 +319,7 @@ function renderKpis(cs){
     <div class="heroRef"><span><i class="lg"></i>real ${aj ? "(ajustado)" : "(nominal)"}</span>${pctPrev != null ? `<span><i class="mk"></i>previsto na baseline</span>` : ""}</div>
     <div class="bar"><i style="width:${Math.min(100,pct*100)}%"></i>${pctPrev != null ? `<span class="prev" style="left:${pctPrev*100}%"></span>` : ""}</div>
   </div>`;
+  renderNotaBat(cs, corte);
   $("#kpis").innerHTML = hero + k.map(([t,v,s,p,dica]) => `<div class="kpi"${dica ? ` title="${esc(dica)}"` : ""}><div class="t">${t}</div><div class="v">${v}</div><div class="s">${s}</div>${p!=null?`<div class="bar"><i style="width:${Math.min(100,p*100)}%"></i></div>`:""}</div>`).join("");
 }
 
@@ -790,7 +849,6 @@ function renderMapaReal(){
   ligarZoom($("#mapa svg"), [x0, y0, x1-x0, y1-y0]);
   const met = {vol:"volume", cic:"nº de ciclos", ult:"data da última dragagem", cota:"cota mais profunda"}[S.mMet];
   $("#mapaSub").textContent = `Cor = ${met} · ${S.mEsc === "acu" ? "acumulado desde o início" : "somente no período"}${dia!=null ? " · até " + fData(dia) : ""} · ${ag.size} quadrantes com dragagem`;
-  $("#mapaNota").innerHTML = `Planta em coordenadas reais (UTM SIRGAS 2000 24S). Quadrantes, platôs (tabelas de coordenadas, -12 m e -5 m) e limite do talude conforme o arranjo da topografia (${B.fonte.replace(/\.dxf$/i,"")}); cais e curvas batimétricas do projeto executivo. Na malha Norte as letras pulam K e W, como no desenho. Na junção das malhas o desenho sobrepõe 9X e 10X (Norte) a 4A e 5A (Sul) em meia célula; no mapa a faixa comum foi dividida ao meio, e cada quadrante mostra o seu lado. O volume de um ciclo com vários quadrantes é dividido igualmente entre eles.`
     + (naoLoc.length ? ` Quadrantes da planilha fora da malha: ${naoLoc.join(", ")}.` : "");
   ligarCelulas(ag);
 }
@@ -871,10 +929,7 @@ function renderAfericao(){
   $("#aferSub").innerHTML = `Aferido pelo apontador com os RDOs até o ciclo ${m.aferidos_ate} (<i>${esc(m.fontes.aferido)}</i>); complementado pela produção (<i>${esc(m.fontes.producao)}</i>). O valor aferido prevalece; a produção só preenche o que falta.`;
   const linhaFonte = (k, cor) => `<span><span class="dot" style="background:${cor}"></span>${FONTE_NOME[k]}: <b>${cont[k]}</b> ciclos</span>`;
   const misto = cs.filter(([,v]) => v.fonte !== "aferido");
-  const cfg = S.dados.cfg || {}, bat = cfg.batimetria ? `<div class="batRef"><b>Batimetria de referência:</b> ${fN(cfg.batimetria,1)} m³ (${esc(cfg.batRot || "resultado da batimetria")})`
-    + (cfg.acumulado ? ` ÷ ${fN(cfg.acumulado,1)} m³ nominais acumulados até então = fator de ajuste <b>${fN((cfg.fator||0)*100,1)}%</b>, aplicado ao volume "Ajustado"` : "")
-    + ` · medição ${MEDICOES[0].lh} de ${MEDICOES[0].data}: dragado ${fN(MEDICOES[0].dragado,1)} m³, assoreado ${fN(MEDICOES[0].assoreado,1)} m³, resultante ${fN(MEDICOES[0].resultante,1)} m³.</div>` : "";
-  $("#aferCorpo").innerHTML = bat + `<div class="legend" style="font-size:13px;color:var(--ink)">${linhaFonte("aferido","var(--s-norte)")}${linhaFonte("misto","var(--p-viagem)")}${linhaFonte("producao","var(--muted)")}</div>
+  $("#aferCorpo").innerHTML = `<div class="legend" style="font-size:13px;color:var(--ink)">${linhaFonte("aferido","var(--s-norte)")}${linhaFonte("misto","var(--p-viagem)")}${linhaFonte("producao","var(--muted)")}</div>
     <div class="grid2" style="margin:8px 0 0">
       <div><h2 style="font-size:13px">Horários e dados corrigidos na aferição (${tempo.length})</h2>
         <table class="ciclos"><tr><th>Ciclo</th><th>Campo</th><th>Produção</th><th>Aferido (usado)</th><th>Diferença</th></tr>
@@ -886,6 +941,63 @@ function renderAfericao(){
     <details style="margin-top:8px"><summary style="cursor:pointer;font-size:13px">Quadrantes corrigidos/detalhados na aferição (${quad.length})</summary>
       <table class="ciclos" style="margin-top:6px"><tr><th>Ciclo</th><th>Produção</th><th>Aferido (usado)</th></tr>
       ${quad.map(d=>`<tr><td>${d.ciclo}</td><td>${esc(d.producao)}</td><td><b>${esc(d.aferido)}</b></td></tr>`).join("")}</table></details>`;
+}
+function renderBatimetrias(){
+  const P = S.dados.bat, porB = new Map(P.per.map(p => [p.b, p]));
+  const pct = f => f ? fN(f * 100, 1) + "%" : "—";
+  const linhas = BAT.map((b, i) => { const p = porB.get(b);
+    const periodo = p ? (p.de === -Infinity ? `início até ${fData(p.ate - 1)}` : `${fData(p.de)} a ${fData(p.ate - 1)}`) : "—";
+    return `<tr data-i="${i}">
+      <td><input type="date" data-k="data" value="${b.data != null ? fIso(b.data) : ""}"></td>
+      <td><input type="number" data-k="volume" min="0" step="0.1" value="${b.volume ?? ""}" style="width:110px"></td>
+      <td><select data-k="tipo"><option value="acumulado"${b.tipo !== "periodo" ? " selected" : ""}>acumulado desde o início</option><option value="periodo"${b.tipo === "periodo" ? " selected" : ""}>só do período</option></select></td>
+      <td>${periodo}</td><td>${p ? fN(p.n) : "—"}</td><td>${p ? fN(p.nom) : "—"}</td><td>${p ? fN(p.medido, 1) : "—"}</td>
+      <td><b>${pct(p?.fator)}</b>${p && !p.fator ? ` <span class="tag warn">sem ciclos ou volume inválido</span>` : ""}</td>
+      <td><input data-k="obs" value="${esc(b.obs || "")}" placeholder="ex.: LH_02" style="width:120px"></td>
+      <td><button class="btn" data-del="${i}" title="Remover">✕</button></td></tr>`; }).join("");
+  const depois = P.desde != null ? `<tr><td colspan="3" style="color:var(--muted)">depois da última batimetria</td><td>a partir de ${fData(P.desde)}</td><td>${fN(P.nDepois)}</td><td>${fN(P.nomDepois)}</td><td>—</td><td><b>${pct(P.fAcu)}</b> <span class="tag">fator acumulado (estimativa)</span></td><td colspan="2"></td></tr>` : "";
+  $("#batTab").innerHTML = BAT.length ? `<table class="ciclos batTab"><thead><tr><th>Data da batimetria</th><th>Volume medido (m³)</th><th>O valor é</th><th>Período corrigido</th><th>Ciclos</th><th>Nominal (m³)</th><th>Medido no período (m³)</th><th>Fator</th><th>Obs.</th><th></th></tr></thead><tbody>${linhas}${depois}</tbody></table>`
+    : `<p class="nota">Nenhuma batimetria cadastrada: o volume ajustado usa o valor que veio da planilha.</p>`;
+  const alterado = BAT_SALVA == null ? BAT.length > 0 : batJson(BAT) !== BAT_SALVA;
+  $("#batEstado").innerHTML = BAT.some(b => b.legado) && BAT_SALVA == null
+    ? `<span class="tag warn">ainda não salvo</span> A primeira linha veio do Controle de Dragagem (${fN(S.dados.cfg.batimetria,1)} m³ ÷ ${fN(S.dados.cfg.acumulado)} m³ nominais); a data foi estimada pelo dia em que o nominal atingiu esse acumulado. Confira e salve.`
+    : alterado ? `<span class="tag warn">alterações não salvas</span> O painel já mostra o resultado; salve para publicar.` : `<span class="ok">Publicado.</span>`;
+  $("#batTab").querySelectorAll("[data-k]").forEach(el => el.onchange = () => {
+    const b = BAT[+el.closest("tr").dataset.i], k = el.dataset.k;
+    b[k] = k === "data" ? (el.value ? iso2s(el.value) : null) : k === "volume" ? (el.value === "" ? null : +el.value) : el.value;
+    delete b.legado; aplicarBatimetrias(); render();
+  });
+  $("#batTab").querySelectorAll("[data-del]").forEach(el => el.onclick = () => { BAT.splice(+el.dataset.del, 1); aplicarBatimetrias(); render(); });
+}
+function validarBatimetrias(){
+  const l = [...BAT].sort((a,b) => (a.data ?? 0) - (b.data ?? 0)), erros = [];
+  l.forEach((b, i) => {
+    if (b.data == null) erros.push("há batimetria sem data");
+    if (!(b.volume > 0)) erros.push(`batimetria de ${b.data != null ? fData(b.data) : "?"} sem volume`);
+    if (i && b.data != null && b.data === l[i-1].data) erros.push(`duas batimetrias em ${fData(b.data)}`);
+  });
+  S.dados.bat.per.forEach(p => { if (p.medido <= 0) erros.push(`a batimetria de ${fData(p.ate)} é acumulada e não é maior que a anterior`); });
+  return [...new Set(erros)];
+}
+if (EDICAO) {
+  $("#btnBatAdd").onclick = () => {
+    const ult = [...BAT].sort((a,b) => (b.data ?? 0) - (a.data ?? 0))[0];
+    BAT.push({data: Math.min(S.max + 1, Math.floor(Date.now() / 864e5) + 25569), volume: null, tipo: ult?.tipo || "acumulado", obs: ""});
+    aplicarBatimetrias(); render();
+  };
+  $("#btnBatSalvar").onclick = async () => {
+    const erros = validarBatimetrias(), res = $("#batRes");
+    if (erros.length) { res.innerHTML = `<span class="erro">Não salvo:</span> ${erros.map(esc).join("; ")}.`; return; }
+    if (!window.FB) { res.innerHTML = `<span class="erro">Firebase indisponível.</span>`; return; }
+    if (!window.FB.salvarBatimetrias) { res.innerHTML = `<span class="erro">O navegador está com uma versão antiga da página em cache.</span> Recarregue com Ctrl+Shift+R e tente de novo.`; return; }
+    const btn = $("#btnBatSalvar"); btn.disabled = true; res.textContent = "Salvando…";
+    try {
+      BAT.sort((a,b) => a.data - b.data).forEach(b => delete b.legado);
+      await window.FB.salvarBatimetrias(BAT.map(b => ({data: fIso(b.data), volume: b.volume, tipo: b.tipo, obs: b.obs || null})));
+      BAT_SALVA = batJson(BAT); res.innerHTML = `<span class="ok">Salvo no Firebase</span> (${BAT.length} batimetria(s)).`; render();
+    } catch (e) { res.innerHTML = `<span class="erro">Erro ao salvar:</span> ${esc(e.message || e)}`; }
+    finally { btn.disabled = false; }
+  };
 }
 function renderTabela(cs){
   const {k,d} = S.sort, col = COLS.find(c=>c[0]===k);

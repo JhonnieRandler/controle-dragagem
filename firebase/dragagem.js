@@ -1,6 +1,6 @@
 /* Controle de Dragagem no Firestore: controles/dragagem
 
-   controles/dragagem                      resumo: nome, config (batimetria/fator), ciclos{total, fontes,
+   controles/dragagem                      resumo: nome, config (fator legado), batimetrias[], ciclos{total, fontes,
                                            aferidos_ate, publicado_em}, cronograma{fonte, memoria,
                                            data_status, publicado_em}, resumo{volume_previsto,
                                            baseline_ini, baseline_fim}  ← o que o index.html (leitura) usa
@@ -134,6 +134,10 @@ export function aplicarNoPainel(d, completo) {
   const r = p.resumo || {};
   window.RESUMO_DRAGAGEM = { volume_previsto: r.volume_previsto || null, baseline_ini: isoSerial(r.baseline_ini), baseline_fim: isoSerial(r.baseline_fim) };
   if (completo && d.atividades.length) window.CRONOGRAMA = cronogramaDeDocs(p.cronograma, d.atividades);
+  // batimetrias cadastradas (fator de ajuste por período); sem a lista, o painel usa o resultado único do legado
+  window.BATIMETRIAS = Array.isArray(p.batimetrias)
+    ? p.batimetrias.map((b) => ({ data: isoSerial(b.data), volume: b.volume, tipo: b.tipo || "acumulado", obs: b.obs || "" }))
+    : undefined;
   const quando = fmtData(p.ciclos?.publicado_em);
   window.FONTE_DADOS = `Firebase · ${d.ciclos.length} ciclos` + (quando ? ` · publicado em ${quando}` : "");
 }
@@ -167,6 +171,13 @@ export async function publicarCronograma(cr) {
   });
   await registrarPublicacao(ID, { tipo: "cronograma", quantidade: cr.atividades.length, removidos: r.removidos, arquivos: [cr.fonte, cr.memoria].filter(Boolean) });
   return { ...r, total: cr.atividades.length };
+}
+
+/** Grava a lista de batimetrias ([{data "AAAA-MM-DD", volume, tipo "acumulado"|"periodo", obs}]). */
+export async function salvarBatimetrias(lista) {
+  await atualizarControle(ID, { batimetrias: lista });
+  await registrarPublicacao(ID, { tipo: "batimetrias", quantidade: lista.length, arquivos: [] });
+  return { total: lista.length };
 }
 
 export { lerControle, paraData, fmtData };
