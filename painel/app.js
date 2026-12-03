@@ -487,17 +487,24 @@ function renderCronograma(){
     {label:"Baseline", data:dias.map(cv.bl), borderColor:css("--muted"), borderDash:[6,4], borderWidth:1.5, pointRadius:0},
     {label:`Cronograma atual (P6, status ${fDataC(DS)})`, data:dias.map(cv.p6), borderColor:css("--s-ts13"), borderDash:[2,3], borderWidth:2, pointRadius:0},
     {label:`Projeção no ritmo dos últimos ${JANELA_RITMO} dias`, data:prS, borderColor:css("--s-ts12"), borderDash:[6,4], borderWidth:1.5, pointRadius:0},
-    {label:`Previsto (${fN(cv.vTot)} m³)`, data:dias.map(()=>cv.vTot), borderColor:css("--target"), borderWidth:1, pointRadius:0},
+    {label:`Previsto (${fN(cv.vTot,2)
+} m³)`, data:dias.map(()=>cv.vTot), borderColor:css("--target"), borderWidth:1, pointRadius:0},
   ];
   const iCorte = dias.indexOf(corte - 1);
   desenhar("cCurva", {type:"line", data:{labels:dias.map(fDataC), datasets:ds},
-    options:base({plugins:{tooltip:{callbacks:{label:x=>x.raw==null?null:`${x.dataset.label}: ${fN(x.raw)} m³ (${fN(x.raw/cv.vTot*100,1)}%)`}}},
+    options:base({plugins:{tooltip:{callbacks:{label:x=>x.raw==null?null:`${x.dataset.label}: ${fN(x.raw,2)
+} m³ (${fN(x.raw/cv.vTot*100,2)
+}%)`}}},
       scales:{...base().scales, x:{...base().scales.x, ticks:{color:css("--muted"), maxRotation:0, autoSkip:true, maxTicksLimit:10}}}}),
     plugins:[{id:"linhaCorte", afterDraw(ch){ if (iCorte < 0) return; const x = ch.scales.x.getPixelForValue(iCorte), {top,bottom} = ch.chartArea, g = ch.ctx;
       g.save(); g.strokeStyle = css("--ink"); g.globalAlpha = .35; g.setLineDash([3,3]); g.beginPath(); g.moveTo(x, top); g.lineTo(x, bottom); g.stroke(); g.restore(); }}]});
   const bl = cv.bl(corte - 1), pct = cv.E / cv.vTot, plan = bl / cv.vTot;
-  $("#cronSub").innerHTML = `Corte em <b>${fData(corte-1)}</b> (data "Até" dos filtros): executado ${fN(cv.E)} m³ = <b>${fN(pct*100,1)}%</b> · baseline previa ${fN(plan*100,1)}% · `
-    + (cv.fimProj ? `no ritmo de ${fN(cv.ritmo)} m³/dia termina em <b>${fData(Math.ceil(cv.fimProj))}</b>` : "sem produção recente para projetar");
+  $("#cronSub").innerHTML = `Corte em <b>${fData(corte-1)}</b> (data "Até" dos filtros): executado ${fN(cv.E,2)
+} m³ = <b>${fN(pct*100,2)
+}%</b> · baseline previa ${fN(plan*100,2)
+}% · `
+    + (cv.fimProj ? `no ritmo de ${fN(cv.ritmo,2)
+} m³/dia termina em <b>${fData(Math.ceil(cv.fimProj))}</b>` : "sem produção recente para projetar");
 
   // Gantt + tabela por atividade
   const linhas = atvs.map(a => {
@@ -518,55 +525,89 @@ function renderCronograma(){
       if (a.ini_real && xr > x0) o += `<rect x="${x0}" y="${y+5}" width="${xr-x0}" height="12" rx="3" fill="var(--s-ts13)" opacity=".75"/>`;
       if (l.p != null) o += `<rect x="${x0}" y="${y+9}" width="${Math.max(0,(x1-x0)*Math.min(1,l.p))}" height="4" fill="var(--s-ts12)"/>`; }
     if (l.proj && l.proj < g1) o += `<path d="M${X(l.proj)},${y+5} l5,6 l-5,6 l-5,-6Z" fill="var(--s-ts12)"><title>Projeção no ritmo atual: ${fData(Math.ceil(l.proj))}</title></path>`;
-    o += `<text x="${W-R+6}" y="${y+15}" font-size="12" fill="var(--ink)" font-weight="600">${l.p!=null?fN(l.p*100,0)+"%":"—"}</text>`;
+    o += `<text x="${W-R+6}" y="${y+15}" font-size="12" fill="var(--ink)" font-weight="600">${l.p!=null?fN(l.p*100,2)
++"%":"—"}</text>`;
   });
   o += `<line x1="${X(DS+1)}" x2="${X(DS+1)}" y1="${T-6}" y2="${T+linhas.length*H}" stroke="var(--s-ts13)" stroke-dasharray="3 3"><title>Data de status do P6: ${fData(DS)}</title></line>`;
   o += `<line x1="${X(corte)}" x2="${X(corte)}" y1="${T-6}" y2="${T+linhas.length*H}" stroke="var(--ink)" opacity=".5"><title>Corte: ${fData(corte-1)}</title></line>`;
   $("#ganttCron").innerHTML = `<div class="legend"><span><i style="background:var(--muted);opacity:.55;height:5px"></i>Baseline</span><span><i style="background:var(--s-ts13);opacity:.75"></i>P6 atual (cheio = já realizado)</span><span><i style="background:var(--s-ts12);height:4px"></i>% executado (planilha)</span><span>◆ projeção no ritmo atual</span><span>│ corte · ┊ status P6</span></div>
     <div style="overflow-x:auto"><svg viewBox="0 0 ${W} ${T + linhas.length*H + 4}" style="min-width:640px;width:100%" font-family="Segoe UI,Arial,sans-serif">${o}</svg></div>`;
   const tot = linhas.reduce((s,l)=>({vol:s.vol+(l.a.vol||0), e:s.e+l.e, peso:s.peso+(l.a.peso||0), val:s.val+(l.a.peso||0)*Math.min(1,l.p||0), mem:s.mem+(l.a.mem_acum||0), eDS:s.eDS+l.eDS}), {vol:0,e:0,peso:0,val:0,mem:0,eDS:0});
-  const sit = l => l.pb == null || l.p == null ? "" : l.p - l.pb >= -0.02 ? `<span class="tag">em dia</span>` : `<span class="tag warn">${fN((l.p-l.pb)*100,0)} p.p.</span>`;
+  const sit = l => l.pb == null || l.p == null ? "" : l.p - l.pb >= -0.02 ? `<span class="tag">em dia</span>` : `<span class="tag warn">${fN((l.p-l.pb)*100,2)
+} p.p.</span>`;
   // ---- comparativo visual: avanço real (planilha) × memória de avanço, na data de status ----
   const pc = v => Math.max(0, Math.min(100, v * 100));
   const sinal = v => v >= 0 ? "+" : "−";
-  const dTag = (dv, dp) => `<span class="dtag ${dv >= 0 ? "pos" : "neg"}">${sinal(dv)}${fN(Math.abs(dv))} m³ · ${sinal(dp)}${fN(Math.abs(dp*100),1)} p.p.</span>`;
+  const dTag = (dv, dp) => `<span class="dtag ${dv >= 0 ? "pos" : "neg"}">${sinal(dv)}${fN(Math.abs(dv),2)
+} m³ · ${sinal(dp)}${fN(Math.abs(dp*100),2)
+} p.p.</span>`;
   const rotBar = (p, txt) => `<span style="${pc(p) > 80 ? `right:${100-pc(p)}%;padding-right:6px;color:#fff` : `left:${pc(p)}%;padding-left:6px`}">${txt}</span>`;
   const barras = (pm, pr, prC, pbl) => `<div class="cmpBar">
-      <div class="trk"><b class="mem" style="width:${pc(pm)}%"></b>${rotBar(pm, `Memória ${fN(pm*100,0)}%`)}</div>
-      <div class="trk"><b class="real" style="width:${pc(pr)}%"></b>${prC > pr + .002 ? `<b class="realC" style="left:${pc(pr)}%;width:${pc(prC)-pc(pr)}%"></b>` : ""}${rotBar(prC, `Real ${fN(pr*100,0)}%${prC > pr + .002 ? ` → ${fN(prC*100,0)}%` : ""}`)}</div>
-      ${pbl != null ? `<i class="blm" style="left:${pc(pbl)}%" title="Baseline previa ${fN(pbl*100,0)}% em ${fDataC(DS)}"></i>` : ""}</div>`;
+      <div class="trk"><b class="mem" style="width:${pc(pm)}%"></b>${rotBar(pm, `Memória ${fN(pm*100,2)
+}%`)}</div>
+      <div class="trk"><b class="real" style="width:${pc(pr)}%"></b>${prC > pr + .002 ? `<b class="realC" style="left:${pc(pr)}%;width:${pc(prC)-pc(pr)}%"></b>` : ""}${rotBar(prC, `Real ${fN(pr*100,2)
+}%${prC > pr + .002 ? ` → ${fN(prC*100,2)
+}%` : ""}`)}</div>
+      ${pbl != null ? `<i class="blm" style="left:${pc(pbl)}%" title="Baseline previa ${fN(pbl*100,2)
+}% em ${fDataC(DS)}"></i>` : ""}</div>`;
   const nums = (vm, vr, vol, peso, pm, pr) => `<div class="cmpNum">
-      <div><span class="sub">Memória</span><b>${fN(vm)} m³</b></div><div><span class="sub">Real</span><b>${fN(vr)} m³</b></div>
+      <div><span class="sub">Memória</span><b>${fN(vm,2)
+} m³</b></div><div><span class="sub">Real</span><b>${fN(vr,2)
+} m³</b></div>
       <div class="full">${dTag(vr - vm, vol ? (vr - vm) / vol : 0)}</div>
-      ${peso ? `<div class="full sub">R$ ${fN(peso*Math.min(1,pm))} na memória × R$ ${fN(peso*Math.min(1,pr))} real (${sinal(pr - pm)}R$ ${fN(Math.abs(peso*(Math.min(1,pr)-Math.min(1,pm))))})</div>` : ""}</div>`;
+      ${peso ? `<div class="full sub">R$ ${fN(peso*Math.min(1,pm),2)
+} na memória × R$ ${fN(peso*Math.min(1,pr),2)
+} real (${sinal(pr - pm)}R$ ${fN(Math.abs(peso*(Math.min(1,pr)-Math.min(1,pm))),2)
+})</div>` : ""}</div>`;
   const zonaTxt = a => a.letras ? `colunas ${[...a.letras].reverse().join(", ")}` : a.bloco === "sul5" ? "quadrantes 1–3 (platô -5)" : a.bloco === "norte" ? "malha Norte (9–17)" : "fora da malha";
   const tm = linhas.reduce((s,l)=>({vol:s.vol+(l.a.vol||0), mem:s.mem+(l.a.mem_acum||0), real:s.real+l.eDS, realC:s.realC+l.e, bl:s.bl+(l.a.vol||0)*(l.pbDS||0),
     vm:s.vm+(l.a.peso||0)*Math.min(1,l.a.mem_pct||0), vr:s.vr+(l.a.peso||0)*Math.min(1,l.a.vol?l.eDS/l.a.vol:0)}), {vol:0,mem:0,real:0,realC:0,bl:0,vm:0,vr:0});
   $("#cmpMem").innerHTML = `<div class="cmpHead"><h3>Avanço real × memória de avanço</h3><div class="sub">Status do cronograma em <b>${fDataC(DS)}</b>: o que a memória apropriou e o que a planilha de ciclos mostra para cada atividade na mesma data${corte - 1 > DS ? `; a parte clara da barra azul é o real até ${fDataC(corte-1)}` : ""}</div></div>
     <div class="cmpResumo">
-      <div><span class="sub">Memória ${fDataC(DS)}</span><b>${fN(tm.mem)} m³</b><span>${fN(tm.mem/tm.vol*100,1)}% · R$ ${fN(tm.vm)}</span></div>
-      <div><span class="sub">Real ${fDataC(DS)}</span><b>${fN(tm.real)} m³</b><span>${fN(tm.real/tm.vol*100,1)}% · R$ ${fN(tm.vr)}</span></div>
-      <div><span class="sub">Real − memória</span><b class="${tm.real >= tm.mem ? "pos" : "neg"}">${sinal(tm.real - tm.mem)}${fN(Math.abs(tm.real - tm.mem))} m³</b><span>${sinal(tm.vr - tm.vm)}R$ ${fN(Math.abs(tm.vr - tm.vm))}</span></div>
-      <div><span class="sub">Baseline previa</span><b>${fN(tm.bl)} m³</b><span>${fN(tm.bl/tm.vol*100,1)}% em ${fDataC(DS)}</span></div>
+      <div><span class="sub">Memória ${fDataC(DS)}</span><b>${fN(tm.mem,2)
+} m³</b><span>${fN(tm.mem/tm.vol*100,2)
+}% · R$ ${fN(tm.vm,2)
+}</span></div>
+      <div><span class="sub">Real ${fDataC(DS)}</span><b>${fN(tm.real,2)
+} m³</b><span>${fN(tm.real/tm.vol*100,2)
+}% · R$ ${fN(tm.vr,2)
+}</span></div>
+      <div><span class="sub">Real − memória</span><b class="${tm.real >= tm.mem ? "pos" : "neg"}">${sinal(tm.real - tm.mem)}${fN(Math.abs(tm.real - tm.mem),2)
+} m³</b><span>${sinal(tm.vr - tm.vm)}R$ ${fN(Math.abs(tm.vr - tm.vm),2)
+}</span></div>
+      <div><span class="sub">Baseline previa</span><b>${fN(tm.bl,2)
+} m³</b><span>${fN(tm.bl/tm.vol*100,2)
+}% em ${fDataC(DS)}</span></div>
     </div>
     <div class="legend"><span><i style="background:var(--s-ts13)"></i>Memória de avanço</span><span><i style="background:var(--s-ts12)"></i>Real (ciclos)</span><span><i style="background:var(--ink);width:2px;height:12px"></i>Baseline previa</span></div>
     ${linhas.map(l => { const a = l.a, pm = a.mem_pct || 0, pr = a.vol ? l.eDS / a.vol : 0, prC = a.vol ? l.e / a.vol : 0;
-      return `<div class="cmpRow"><div><b>${a.rotulo}</b><div class="sub">${a.id} · ${zonaTxt(a)}<br>previsto ${fN(a.vol)} m³</div></div>
+      return `<div class="cmpRow"><div><b>${a.rotulo}</b><div class="sub">${a.id} · ${zonaTxt(a)}<br>previsto ${fN(a.vol,2)
+} m³</div></div>
         ${barras(pm, pr, prC, l.pbDS)}${nums(a.mem_acum || 0, l.eDS, a.vol, a.peso, pm, pr)}</div>`; }).join("")}
-    <div class="cmpRow tot"><div><b>Total</b><div class="sub">previsto ${fN(tm.vol)} m³</div></div>
+    <div class="cmpRow tot"><div><b>Total</b><div class="sub">previsto ${fN(tm.vol,2)
+} m³</div></div>
       ${barras(tm.mem/tm.vol, tm.real/tm.vol, tm.realC/tm.vol, tm.bl/tm.vol)}${nums(tm.mem, tm.real, tm.vol, 0, 0, 0)}</div>`;
   // ---- prazos e ritmo (tabela enxuta) ----
   $("#tabCron").innerHTML = `<table class="ciclos"><thead><tr><th>Atividade</th><th>Executado em ${fDataC(corte-1)}</th><th>Baseline previa</th><th>Situação</th><th>Baseline</th><th>P6 atual</th><th>Ritmo ${JANELA_RITMO}d</th><th>Término no ritmo</th><th>Peso (R$)</th></tr></thead><tbody>
     ${linhas.map(l => { const a = l.a; return `<tr><td><b>${a.rotulo}</b></td>
-      <td>${fN(l.e)} m³ · <b>${l.p!=null?fN(l.p*100,1)+"%":"—"}</b></td><td>${l.pb!=null?fN(l.pb*100,0)+"%":"—"}</td><td>${sit(l)}</td>
+      <td>${fN(l.e,2)
+} m³ · <b>${l.p!=null?fN(l.p*100,2)
++"%":"—"}</b></td><td>${l.pb!=null?fN(l.pb*100,2)
++"%":"—"}</td><td>${sit(l)}</td>
       <td>${a.bl_ini!=null?`${fDataC(a.bl_ini)} – ${fDataC(a.bl_fim)}`:"—"}</td>
       <td>${a.ini!=null?`${fDataC(a.ini)}${a.ini_real?" A":""} – ${fDataC(a.fim)}${a.fim_real?" A":""}`:"—"}</td>
-      <td>${l.ritmo>0?fN(l.ritmo)+" m³/d":"—"}</td><td>${l.proj?fData(Math.ceil(l.proj)):l.p>=1?"concluída":"—"}</td><td>${fN(a.peso)}</td></tr>`; }).join("")}
-    <tr style="font-weight:600"><td>Total</td><td>${fN(tot.e)} m³ · ${fN(tot.e/tot.vol*100,1)}%</td><td colspan="6"></td><td>${fN(tot.peso)}</td></tr></tbody></table>`;
+      <td>${l.ritmo>0?fN(l.ritmo,2)
++" m³/d":"—"}</td><td>${l.proj?fData(Math.ceil(l.proj)):l.p>=1?"concluída":"—"}</td><td>${fN(a.peso,2)
+}</td></tr>`; }).join("")}
+    <tr style="font-weight:600"><td>Total</td><td>${fN(tot.e,2)
+} m³ · ${fN(tot.e/tot.vol*100,2)
+}%</td><td colspan="6"></td><td>${fN(tot.peso,2)
+}</td></tr></tbody></table>`;
   $("#cronNota").innerHTML = `Apropriação automática pelo quadrante de cada ciclo (volume ${S.vol==="aj"?"ajustado pela batimetria":"nominal"}, rateado entre os quadrantes do ciclo; filtros de bacia/batelão/cota não se aplicam aqui). `
     + `Cota -14 dividida pelas colunas a partir da laje estaqueada: Fase 01 = I, H, G · Fase 02 = F, E, D · Fase 03 = C, B, A. Cota -13 fica no extremo norte, fora da malha da topografia. `
     + `Volumes previstos e pesos: ${CR.memoria || "memória de avanço"} e ${CR.fonte}. Baseline e P6 distribuídos linearmente entre início e fim de cada atividade.`
-    + (semZona > 1 ? ` ${fN(semZona)} m³ de ciclos sem quadrante identificado ficam fora das atividades.` : "");
+    + (semZona > 1 ? ` ${fN(semZona,2)
+} m³ de ciclos sem quadrante identificado ficam fora das atividades.` : "");
 }
 
 /* Simulação no mapa: avanço previsto pela baseline × real, por quadrante, dia a dia */
@@ -601,25 +642,40 @@ function renderFases(){
       o += `<g class="celF" data-q="${q}" data-p="${p}"><path d="${G.dCel(q)}" fill="${fill}" stroke="var(--cell-line)" stroke-width=".4"/></g>`;
       rot += `<text x="${cx.toFixed(1)}" y="${(cy+1.4).toFixed(1)}" text-anchor="middle" font-size="${JUNC(q) ? 3 : 3.6}" fill="${ct}" pointer-events="none"${p > 0.005 ? "" : ' opacity=".45"'}>${q}</text>`;
     });
-    o += rot + contornosZonas(a => fN((modo === "bl" ? pBL(a) : pRe(a)) * 100, 0) + "%") + rotulosMapa() + `</g>` + norteEscala();
+    o += rot + contornosZonas(a => fN((modo === "bl" ? pBL(a) : pRe(a)) * 100,2)
+ + "%") + rotulosMapa() + `</g>` + norteEscala();
     return `<svg viewBox="${x0} ${y0} ${x1-x0} ${y1-y0}" font-family="Segoe UI,Arial,sans-serif">${o}</svg>`;
   };
   $("#mapBL").innerHTML = svg("bl", "BL"); $("#mapReal").innerHTML = svg("re", "RE");
   [["#mapBL", "Previsto pela baseline"], ["#mapReal", "Real até o dia"]].forEach(([sel, nome]) => $(sel).querySelectorAll(".celF").forEach(g => {
     const q = g.dataset.q, at = atvPorId(zonaDe(q));
-    g.addEventListener("mousemove", e => mostrarTip(e, `<b>${q}</b> · ${at ? at.rotulo : "sem atividade"}<br>${nome}: ${fN(+g.dataset.p * 100, 0)}% do previsto do quadrante`
-      + (at ? `<br>${at.rotulo}: baseline ${fN(pBL(at)*100,0)}% · real ${fN(pRe(at)*100,0)}%` : "")));
+    g.addEventListener("mousemove", e => mostrarTip(e, `<b>${q}</b> · ${at ? at.rotulo : "sem atividade"}<br>${nome}: ${fN(+g.dataset.p * 100,2)
+}% do previsto do quadrante`
+      + (at ? `<br>${at.rotulo}: baseline ${fN(pBL(at)*100,2)
+}% · real ${fN(pRe(at)*100,2)
+}%` : "")));
     g.addEventListener("mouseleave", esconderTip);
   }));
-  $("#lgFasesMapa").innerHTML = cores.map((c, i) => `<span><i style="background:${c}"></i>${fN(i*100/nC)}–${fN((i+1)*100/nC)}%</span>`).join("")
+  $("#lgFasesMapa").innerHTML = cores.map((c, i) => `<span><i style="background:${c}"></i>${fN(i*100/nC,2)
+}–${fN((i+1)*100/nC,2)
+}%</span>`).join("")
     + `<span><i style="border:2px solid var(--s-ts13);background:none"></i>Atividade do cronograma</span>`;
   // resumo por atividade no dia
   const linhas = atvs.map(a => ({a, b:pBL(a), r:pRe(a)}));
   const vB = linhas.reduce((s,l)=>s+(l.a.vol||0)*l.b,0), vR = linhas.reduce((s,l)=>s+(l.a.vol||0)*Math.min(1,l.r),0), vT = linhas.reduce((s,l)=>s+(l.a.vol||0),0);
-  const dif = d => `<span class="tag${d < -0.02 ? " warn" : ""}">${d >= 0 ? "+" : ""}${fN(d*100,0)} p.p.</span>`;
+  const dif = d => `<span class="tag${d < -0.02 ? " warn" : ""}">${d >= 0 ? "+" : ""}${fN(d*100,2)
+} p.p.</span>`;
   $("#tabFases").innerHTML = `<table class="ciclos"><thead><tr><th>Atividade</th><th>Baseline</th><th>Previsto no dia</th><th>Real no dia</th><th>Diferença</th></tr></thead><tbody>`
-    + linhas.map(l => `<tr><td><b>${l.a.rotulo}</b></td><td>${l.a.bl_ini!=null?`${fDataC(l.a.bl_ini)} – ${fDataC(l.a.bl_fim)}`:"—"}</td><td>${fN(l.b*100,0)}% · ${fN((l.a.vol||0)*l.b)} m³</td><td>${fN(l.r*100,0)}% · ${fN((l.a.vol||0)*l.r)} m³</td><td>${dif(l.r - l.b)}</td></tr>`).join("")
-    + `<tr style="font-weight:600"><td>Total</td><td></td><td>${fN(vB/vT*100,1)}% · ${fN(vB)} m³</td><td>${fN(vR/vT*100,1)}% · ${fN(vR)} m³</td><td>${dif((vR-vB)/vT)}</td></tr></tbody></table>`;
+    + linhas.map(l => `<tr><td><b>${l.a.rotulo}</b></td><td>${l.a.bl_ini!=null?`${fDataC(l.a.bl_ini)} – ${fDataC(l.a.bl_fim)}`:"—"}</td><td>${fN(l.b*100,2)
+}% · ${fN((l.a.vol||0)*l.b,2)
+} m³</td><td>${fN(l.r*100,2)
+}% · ${fN((l.a.vol||0)*l.r,2)
+} m³</td><td>${dif(l.r - l.b)}</td></tr>`).join("")
+    + `<tr style="font-weight:600"><td>Total</td><td></td><td>${fN(vB/vT*100,2)
+}% · ${fN(vB,2)
+} m³</td><td>${fN(vR/vT*100,2)
+}% · ${fN(vR,2)
+} m³</td><td>${dif((vR-vB)/vT)}</td></tr></tbody></table>`;
   $("#fasesNota").innerHTML = `Previsto: volume de cada atividade distribuído por igual entre os seus quadrantes e, no tempo, em linha reta entre o início e o fim da baseline. `
     + `Real: volume ${S.vol === "aj" ? "ajustado" : "nominal"} acumulado de cada quadrante até o dia, como % da sua cota-parte do previsto (pode passar de 100% onde houve mais de uma passada). `
     + `A cota -13 fica fora da malha e não aparece no mapa. Datas dos ciclos pela ${({ini:"data de início do carregamento", fim:"data de fim do carregamento", desc:"data do despejo"})[S.ref] || "data do ciclo"}.`;
