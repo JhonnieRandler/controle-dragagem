@@ -13,7 +13,7 @@
    dados_dragagem.js). Este módulo converte linhas <-> documentos nos dois sentidos. */
 import {
   lerControle, lerColecao, lerDoc, gravarDoc, atualizarControle, substituirColecao, registrarPublicacao,
-  serverTimestamp, paraData,
+  serverTimestamp, paraData, ouvirControle, ouvirColecao, ouvirDoc,
 } from "./controles.js";
 
 export const ID = "dragagem";
@@ -135,6 +135,36 @@ export async function lerDragagem({ completo = false } = {}) {
   const p = await lerPublico();
   if (!p.principal || !completo) return { ...p, afericao: null, atividades: [] };
   return { ...p, ...(await lerRestrito({ cronograma: true, afericao: true })) };
+}
+
+/** Leitura em tempo real. publico()/restrito() resolvem com os dados na primeira resposta do servidor
+    (substituem lerPublico/lerRestrito, sem ler duas vezes); depois de ativar(aoMudar), cada mudança
+    publicada por qualquer pessoa chama aoMudar(d) com tudo atualizado (agrupado em 400 ms, para uma
+    publicação de 90 ciclos virar uma atualização só). */
+export function vigiar() {
+  const est = { principal: null, ciclos: [], afericao: null, atividades: [] }, paradas = [];
+  let aoMudar = null, t = null;
+  const dados = () => (est.principal ? { ...est } : { principal: null, ciclos: [], afericao: null, atividades: [] });
+  const avisar = () => { if (!aoMudar) return; clearTimeout(t); t = setTimeout(() => aoMudar(dados()), 400); };
+  const parte = (nome, assinar) => new Promise((ok, falha) => {
+    let primeira = true;
+    paradas.push(assinar(
+      (v) => { est[nome] = v; if (primeira) { primeira = false; ok(); } else avisar(); },
+      (e) => { if (primeira) { primeira = false; falha(e); } else console.warn(`Tempo real (${nome}):`, e); },
+    ));
+  });
+  return {
+    publico: () => Promise.all([
+      parte("principal", (cb, e) => ouvirControle(ID, cb, e)),
+      parte("ciclos", (cb, e) => ouvirColecao(ID, "ciclos", "numero", cb, e)),
+    ]).then(dados),
+    restrito: ({ cronograma = false, afericao = false } = {}) => Promise.all([
+      afericao && parte("afericao", (cb, e) => ouvirDoc(ID, "registros", "afericao", cb, e)),
+      cronograma && parte("atividades", (cb, e) => ouvirColecao(ID, "cronograma", "ordem", cb, e)),
+    ]).then(dados),
+    ativar: (fn) => { aoMudar = fn; },
+    parar: () => { clearTimeout(t); paradas.splice(0).forEach((f) => f()); },
+  };
 }
 
 /** Coloca o que veio do Firestore nas variáveis globais que o painel (painel/app.js) usa. */

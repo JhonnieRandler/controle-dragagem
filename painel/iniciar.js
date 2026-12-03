@@ -32,7 +32,8 @@ async function lerSessao() {
 async function iniciar() {
   // o esqueleto (painel/esqueleto.js) fica na tela até os dados chegarem
   const corpoP = fetch(comV("painel/corpo.html"), { cache: "no-cache" }).then((r) => r.text());
-  const [pub, ses] = await Promise.all([DR.lerPublico().catch((e) => ({ erro: e })), lerSessao()]);
+  const vigia = DR.vigiar();                 // tempo real: os dados já chegam pelos ouvintes do Firestore
+  const [pub, ses] = await Promise.all([vigia.publico().catch((e) => ({ erro: e })), lerSessao()]);
   const edicao = ses.papel === "admin" || ses.papel === "editor", verCron = edicao || ses.papel === "cronograma";
   document.body.dataset.modo = edicao ? "edicao" : verCron ? "cronograma" : "leitura";
   document.body.dataset.admin = ses.papel === "admin" ? "1" : "";
@@ -40,7 +41,7 @@ async function iniciar() {
 
   let d = null, erro = pub.erro || null;
   if (!erro && pub.principal && (verCron || edicao)) {
-    try { d = { ...pub, ...(await DR.lerRestrito({ cronograma: verCron, afericao: edicao })) }; }
+    try { d = await vigia.restrito({ cronograma: verCron, afericao: edicao }); }
     catch (e) { erro = e; console.warn("Firebase (parte restrita):", e); d = { ...pub, afericao: null, atividades: [] }; }
   } else if (!erro) d = { ...pub, afericao: null, atividades: [] };
 
@@ -61,6 +62,13 @@ async function iniciar() {
   document.getElementById("app").innerHTML = await corpoP;
   await script(comV("painel/app.js"));
   if (edicao) await script(comV("painel/importar.js"));
+  if (doFirebase) vigia.ativar((nd) => {     // alguém publicou: todos recebem sem recarregar a página
+    if (!nd.principal || !nd.ciclos.length) return;
+    DR.aplicarNoPainel(nd, verCron);
+    if (window.FB) Object.assign(window.FB, { principal: nd.principal, origem: "firebase", erro: null });
+    window.aoAtualizarDados?.();
+  });
+  else vigia.parar();
   const conta = await import(comV("./conta.js"));
   conta.montar(ses, { comV });
   ligarAnalytics().catch(() => {});
