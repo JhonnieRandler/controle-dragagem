@@ -9,7 +9,7 @@
    Para um novo controle (ex.: "estacas"), use as mesmas funções com outro id. */
 import { db } from "./firebase-init.js";
 import {
-  doc, getDoc, getDocs, setDoc, addDoc, collection, query, orderBy, writeBatch, serverTimestamp,
+  doc, getDoc, getDocs, setDoc, addDoc, collection, query, orderBy, writeBatch, serverTimestamp, onSnapshot,
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 export const RAIZ = "controles";
@@ -35,6 +35,17 @@ export async function lerDoc(id, colecao, docId) {
 export async function lerColecao(id, colecao, campoOrdem) {
   const q = campoOrdem ? query(refColecao(id, colecao), orderBy(campoOrdem)) : refColecao(id, colecao);
   return (await getDocs(q)).docs.map((d) => ({ _id: d.id, ...d.data() }));
+}
+
+/* ---------- tempo real: chamam cb na hora com o estado atual e de novo a cada mudança no servidor;
+   devolvem a função que para de ouvir ---------- */
+export const ouvirControle = (id, cb, erro) =>
+  onSnapshot(refControle(id), (d) => cb(d.exists() ? d.data() : null), erro);
+export const ouvirDoc = (id, colecao, docId, cb, erro) =>
+  onSnapshot(refDoc(id, colecao, docId), (d) => cb(d.exists() ? d.data() : null), erro);
+export function ouvirColecao(id, colecao, campoOrdem, cb, erro) {
+  const q = campoOrdem ? query(refColecao(id, colecao), orderBy(campoOrdem)) : refColecao(id, colecao);
+  return onSnapshot(q, (s) => cb(s.docs.map((d) => ({ _id: d.id, ...d.data() }))), erro);
 }
 
 /** Atualiza (merge) o documento-resumo do controle e carimba atualizado_em. */

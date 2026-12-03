@@ -38,7 +38,9 @@
 }
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",system-ui,sans-serif}
-header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:14px 20px;background:var(--card);border-bottom:1px solid var(--line)}
+/* o fundo do cabeçalho ocupa a tela toda; o conteúdo segue a mesma largura e margem do <main> (1500px) */
+header{--lado:max(20px,calc((100% - 1500px) / 2 + 20px));display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:14px var(--lado);background:var(--card);border-bottom:1px solid var(--line)}
+header .src.novo::after{content:" · " attr(data-aviso);color:var(--brand);font-weight:600}
 header h1{font-size:18px;margin:0}
 header .src{color:var(--muted);font-size:12px}
 .btn{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:6px;padding:6px 10px;cursor:pointer;font:inherit;font-size:13px}
@@ -106,6 +108,7 @@ main{padding:16px 20px 40px;max-width:1500px;margin:0 auto}
 @media (max-width:980px){#mapaWrap{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:600px){
   header{padding:10px 14px} header h1{font-size:16px}
+  header>div:last-child{width:100%}
   main{padding:12px 10px 32px}
   .filters{padding:8px 10px;gap:8px 12px}
   .filters label{min-width:0;max-width:100%}
@@ -167,8 +170,11 @@ table.ciclos tr:hover td{background:var(--chip)}
 .alertas summary{cursor:pointer;font-weight:600}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px}
 .nota{font-size:11px;color:var(--muted);margin-top:6px}
-.abas{display:flex;gap:4px;margin:0 0 14px;border-bottom:1px solid var(--line)}
-.abas button{border:0;border-bottom:3px solid transparent;background:none;color:var(--muted);font:inherit;font-size:14px;font-weight:600;padding:8px 12px;cursor:pointer;margin-bottom:-1px}
+/* em tela estreita as abas rolam para o lado (sem barra visível) em vez de sair da tela */
+.abas{display:flex;gap:4px;margin:0 0 14px;box-shadow:inset 0 -1px var(--line);overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.abas::-webkit-scrollbar{display:none}
+.abas button{flex:0 0 auto;white-space:nowrap;border:0;border-bottom:3px solid transparent;background:none;color:var(--muted);font:inherit;font-size:14px;font-weight:600;padding:8px 12px;cursor:pointer}
+@media (max-width:600px){.abas{gap:0;margin:0 -10px 12px;padding:0 10px}.abas button{padding:8px 10px;font-size:13px}}
 .abas button.on{color:var(--ink);border-bottom-color:var(--brand)}
 .tela[hidden]{display:none}
 .arqs{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:12px 0}

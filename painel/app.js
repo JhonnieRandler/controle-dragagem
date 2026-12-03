@@ -10,9 +10,10 @@ document.querySelectorAll("[data-so]").forEach(e => { if (!PODE[e.dataset.so]) e
 /* ============ Constantes ============ */
 // Volume previsto = soma das atividades de dragagem do cronograma (total da memória de avanço);
 // sem o cronograma, cai no memorial WS-F3-CON-ENG-GEN-DRA-MCA-00001-A (258.000 m³ sem tolerância)
-const VOLUME_PROJETO = (window.CRONOGRAMA?.atividades || []).filter(a => a.tipo === "dragagem").reduce((s, a) => s + (a.vol || 0), 0)
+const volumeProjeto = () => (window.CRONOGRAMA?.atividades || []).filter(a => a.tipo === "dragagem").reduce((s, a) => s + (a.vol || 0), 0)
   || window.RESUMO_DRAGAGEM?.volume_previsto || 258000;
-const FONTE_PREVISTO = window.CRONOGRAMA || window.RESUMO_DRAGAGEM?.volume_previsto ? "cronograma / memória de avanço" : "memorial de cálculo";
+const fontePrevisto = () => window.CRONOGRAMA || window.RESUMO_DRAGAGEM?.volume_previsto ? "cronograma / memória de avanço" : "memorial de cálculo";
+let VOLUME_PROJETO = volumeProjeto(), FONTE_PREVISTO = fontePrevisto();      // refeitos quando chegam dados novos
 const FASES = [
   {k:"carga",   n:"Carregamento",        c:"--p-carga"},
   {k:"espera",  n:"Espera",              c:"--p-espera"},
@@ -425,7 +426,7 @@ function renderCharts(cs){
 }
 
 /* ============ Cronograma × execução ============ */
-const CR = window.CRONOGRAMA || null;
+let CR = window.CRONOGRAMA || null;            // trocado em redesenharComDadosNovos
 let ZONA_DE = null;
 function zonaDe(q){                       // quadrante -> Activity ID (critério em gerar_cronograma.py)
   if (!CR || !window.MAPA_BASE || !q) return null;
@@ -1112,8 +1113,7 @@ async function recarregarDoFirebase(){
   const d = await window.FB.lerDragagem({completo: true});
   window.FB.aplicarNoPainel(d, true);
   Object.assign(window.FB, {principal: d.principal, origem: "firebase", erro: null});
-  const {de, ate} = S; iniciarPadrao();
-  if (de != null && ate != null) { S.de = Math.max(de, S.min); S.ate = Math.max(ate, S.de); render(); }
+  redesenharComDadosNovos();
 }
 async function salvarCiclo(){
   const {d, erros} = validarCiclo(); if (erros.length) return;
@@ -1167,6 +1167,9 @@ function abrirTela(t){
   if (!TELAS[t] || !$(TELAS[t])) t = "painel";          // aba que o usuário não tem: volta ao Painel
   $("#abas").querySelectorAll("button").forEach(b => b.classList.toggle("on", (b.dataset.t === "cron" ? "cronograma" : b.dataset.t) === t));
   Object.entries(TELAS).forEach(([k, sel]) => { const el = $(sel); if (el) el.hidden = k !== t; });
+  const ab = $("#abas"), on = ab.querySelector(".on");          // aba escolhida visível quando as abas rolam
+  const ro = on?.getBoundingClientRect(), ra = ab.getBoundingClientRect();
+  if (ro && (ro.left < ra.left || ro.right > ra.right)) ab.scrollBy({left: ro.left - ra.left - (ra.width - ro.width) / 2, behavior: "smooth"});
   if (location.hash.slice(1) !== (t === "painel" ? "" : t)) history.replaceState(null, "", t === "painel" ? location.pathname : "#" + t);
   if (t === "cronograma" && S.dados) { renderCronograma(); renderFases(); }   // gráficos desenhados com a aba visível
 }
@@ -1207,6 +1210,27 @@ $("#btnTema").onclick = () => {
 };
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (!document.documentElement.dataset.theme) render(); });
 
+/* Dados novos (tempo real ou depois de salvar): redesenha mantendo período, filtros, aba e quadrante
+   selecionado. Se o período ia até o último dia, continua indo até o novo último dia. */
+function redesenharComDadosNovos(){
+  const {de, ate, min, max} = S, ateNoFim = ate != null && ate >= max, deNoIni = de != null && de <= min;
+  VOLUME_PROJETO = volumeProjeto(); FONTE_PREVISTO = fontePrevisto();
+  if (CR !== (window.CRONOGRAMA || null)) { CR = window.CRONOGRAMA || null; ZONA_DE = null; }
+  // batimetrias: relê a lista publicada, a menos que haja alteração ainda não salva nesta tela
+  if (BAT && (BAT_SALVA == null ? !BAT.length || BAT.some(b => b.legado) : batJson(BAT) === BAT_SALVA)) { BAT = null; BAT_SALVA = null; }
+  iniciarPadrao();
+  if (de == null || !S.dados) return;
+  S.de = deNoIni ? S.min : Math.max(de, S.min);
+  S.ate = ateNoFim ? S.max : Math.max(Math.min(ate, S.max), S.de);
+  render();
+}
+let avisoT = null;
+window.aoAtualizarDados = () => {
+  redesenharComDadosNovos();
+  const f = $("#fonte"); if (!f) return;
+  f.classList.add("novo"); f.dataset.aviso = "atualizado agora";
+  clearTimeout(avisoT); avisoT = setTimeout(() => { f.classList.remove("novo"); delete f.dataset.aviso; }, 6000);
+};
 function iniciarPadrao(){
   const p = window.DRAGAGEM_PADRAO;
   if (!p) { $("#fonte").textContent = "Sem dados publicados" + (EDICAO ? " — use Atualizar dados" : ""); return; }
