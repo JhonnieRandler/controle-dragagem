@@ -19,17 +19,22 @@ export async function montar(ses) {
       return `<tr data-email="${esc(a.email)}"><td>${esc(a.email)}${eu ? ` <span class="tag">você</span>` : ""}</td><td><input class="acessoNome" data-nome value="${esc(a.nome || "")}" maxlength="80" placeholder="—" aria-label="Nome de ${esc(a.email)}"></td>
         <td><select data-papel${eu ? " disabled title=\"Você não pode tirar o seu próprio acesso de administrador\"" : ""}>${opcoes(a.papel)}</select></td>
         <td>${esc(a.por || "—")}</td><td>${fData(a.em)}</td>
-        <td>${eu ? "" : `<button class="btn" data-del title="Remover acesso">✕</button>`}</td></tr>`; }).join("")}</tbody></table>`;
-    tab.querySelectorAll("[data-papel]").forEach((s) => (s.onchange = async () => {
-      const tr = s.closest("tr"), a = lista.find((x) => x.email === tr.dataset.email);
-      try { await C.salvarAcesso(a.email, s.value, a.nome); res.innerHTML = `<span class="ok">${esc(a.email)}: ${esc(C.PAPEIS[s.value])}.</span>`; listar(); }
-      catch (e) { res.innerHTML = `<span class="erro">Não salvo: ${esc(e.message)}</span>`; s.value = a.papel; }
-    }));
-    tab.querySelectorAll("[data-nome]").forEach((inp) => (inp.onchange = async () => {
-      const a = lista.find((x) => x.email === inp.closest("tr").dataset.email), nome = inp.value.trim();
-      try { await C.salvarAcesso(a.email, a.papel, nome); res.innerHTML = `<span class="ok">Nome de ${esc(a.email)} salvo.</span>`; listar(); }
-      catch (e) { res.innerHTML = `<span class="erro">Não salvo: ${esc(e.message)}</span>`; inp.value = a.nome || ""; }
-    }));
+        <td class="acoesLinha"><button class="btn primary" data-salvar hidden>Salvar</button><button class="btn" data-desfazer hidden>Desfazer</button>${eu ? "" : `<button class="btn" data-del title="Remover acesso">✕</button>`}</td></tr>`; }).join("")}</tbody></table>`;
+    // edição na própria linha: ao mudar nome ou acesso aparecem Salvar e Desfazer
+    tab.querySelectorAll("tr[data-email]").forEach((tr) => {
+      const a = lista.find((x) => x.email === tr.dataset.email), inp = tr.querySelector("[data-nome]"), sel = tr.querySelector("[data-papel]");
+      const bS = tr.querySelector("[data-salvar]"), bD = tr.querySelector("[data-desfazer]");
+      const mudou = () => inp.value.trim() !== (a.nome || "") || sel.value !== a.papel;
+      const atualizar = () => { const m = mudou(); bS.hidden = bD.hidden = !m; tr.classList.toggle("alterada", m); };
+      inp.oninput = atualizar; sel.onchange = atualizar;
+      inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); if (mudou()) bS.click(); } if (e.key === "Escape") bD.click(); };
+      bD.onclick = () => { inp.value = a.nome || ""; sel.value = a.papel; atualizar(); };
+      bS.onclick = async () => {
+        bS.disabled = true; bS.textContent = "Salvando…";
+        try { await C.salvarAcesso(a.email, sel.value, inp.value.trim()); res.innerHTML = `<span class="ok">${esc(a.email)} salvo: ${esc(C.PAPEIS[sel.value])}${inp.value.trim() ? ` · ${esc(inp.value.trim())}` : ""}.</span>`; listar(); }
+        catch (e) { res.innerHTML = `<span class="erro">Não salvo: ${esc(e.message)}</span>`; bS.disabled = false; bS.textContent = "Salvar"; }
+      };
+    });
     tab.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
       const email = b.closest("tr").dataset.email;
       if (!confirm(`Remover o acesso de ${email}? A pessoa continua vendo o Painel, como qualquer visitante.`)) return;
@@ -43,7 +48,7 @@ export async function montar(ses) {
     const email = f.elements.email.value.trim().toLowerCase(), papel = f.elements.papel.value, nome = f.elements.nome.value.trim();
     try {
       await C.salvarAcesso(email, papel, nome);
-      res.innerHTML = `<span class="ok">${esc(email)} cadastrado: ${esc(C.PAPEIS[papel])}.</span> Peça para a pessoa abrir o painel, clicar em <b>Entrar › Primeiro acesso</b>, criar a senha com este e-mail e confirmar pelo link que chega na caixa de entrada.`;
+      res.innerHTML = `<span class="ok">${esc(email)} cadastrado: ${esc(C.PAPEIS[papel])}.</span> Peça para a pessoa abrir o painel e clicar em <b>Entrar</b> com a conta Google deste e-mail.`;
       f.reset(); f.elements.papel.value = "editor"; listar();
     } catch (err) { res.innerHTML = `<span class="erro">Não salvo: ${esc(err.message)}</span>`; }
   });

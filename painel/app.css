@@ -222,3 +222,8 @@ table.ciclos tr:hover td{background:var(--chip)}
 .contaEu.lnk:hover b{text-decoration:underline}
 .btn.pend{background:var(--warn-bg);color:var(--warn);border-color:var(--warn)}
 .acessoNome{font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--ink);width:170px}
+.acoesLinha{white-space:nowrap}.acoesLinha .btn{margin-left:4px}.acoesLinha .btn[hidden]{display:none}
+tr.alterada td{background:var(--warn-bg)}
+.gBotao{display:flex;justify-content:center;min-height:44px;margin:6px 0 4px}.gBotao[hidden]{display:none}
+.contaFoto{width:22px;height:22px;border-radius:50%;vertical-align:middle;margin-right:6px}
+.contaEu.lnk{display:inline-flex;align-items:center;gap:0}

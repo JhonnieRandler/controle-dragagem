@@ -2,13 +2,14 @@ rules_version = '2';
 // Regras do Cloud Firestore — projeto otws-csd, banco (default).
 // Cole no console: Firestore Database > Regras > Publicar.
 //
-// Quem pode o quê (o login é o do Firebase Authentication, e-mail e senha, com e-mail CONFIRMADO):
+// Quem pode o quê (login do Firebase Authentication com a conta Google; e-mail verificado pelo Google):
 //   qualquer pessoa ............ lê o resumo (controles/{controle}) e os ciclos — tudo o que o Painel mostra
 //   papel "cronograma" ......... + lê o cronograma
 //   papel "editor" ............. + lê tudo e grava (ciclos, batimetrias, cronograma, aferição, histórico)
 //   papel "admin" .............. + gerencia a lista de acessos (coleção acessos)
-// O papel fica em acessos/{e-mail em minúsculas}.papel. O dono abaixo é admin mesmo sem documento
-// (evita ficar trancado para fora; o app cria o documento dele na primeira entrada).
+// O papel fica em acessos/{e-mail em minúsculas}.papel. Nenhum e-mail fica escrito aqui: os
+// administradores são só os da coleção acessos. Ninguém consegue tirar o próprio acesso de admin, então
+// a lista não fica sem administrador por engano; se um dia ficar, edite acessos/{e-mail} pelo console.
 //
 // A página só esconde abas; quem barra de verdade é isto aqui, no servidor do Google. Alterar o HTML
 // pelo "inspecionar" não muda o token de login nem o papel, então não dá acesso a nada.
@@ -19,12 +20,11 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.email_verified == true;
     }
     function meuEmail() { return request.auth.token.email.lower(); }
-    function dono() { return logado() && meuEmail() == 'jhon.belarmino@consorciosantadulce.com.br'; }
     function refAcesso() { return /databases/$(database)/documents/acessos/$(meuEmail()); }
     function papel() {
       return logado() && exists(refAcesso()) ? get(refAcesso()).data.papel : '';
     }
-    function ehAdmin() { return dono() || papel() == 'admin'; }
+    function ehAdmin() { return papel() == 'admin'; }
     function ehEditor() { return ehAdmin() || papel() == 'editor'; }
     function veCronograma() { return ehEditor() || papel() == 'cronograma'; }
 
