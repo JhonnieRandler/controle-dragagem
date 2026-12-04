@@ -311,7 +311,10 @@ function renderKpis(cs){
     prodPrevista(B),
     ["Ciclos restantes", cicRest != null ? "~" + fN(cicRest) : "—", porCiclo ? `${fN(porCiclo)} m³ por ciclo (${aj ? "ajustado" : "nominal"})` : "sem ciclos com volume", null,
       porCiclo ? `${fN(resta)} m³ restantes ÷ ${fN(porCiclo)} m³ (média ${aj ? "ajustada" : "nominal"} de ${todos.length} ciclos até ${fData(corte)}).` : null],
-    ["Previsão de término", prev ? fData(prev) : "—", prev ? "no ritmo do período" : (ritmo > 0 ? "sem filtros de bacia/batelão/cota" : "sem produção no período")],
+    ["Previsão de término", prev ? fData(prev) : "—",
+      (B ? `baseline: <b>${fData(B.fim)}</b>` + (prev ? ` · ${Math.round(prev - B.fim) > 0 ? `+${fN(Math.round(prev - B.fim))} dias` : Math.round(prev - B.fim) < 0 ? `${fN(Math.round(B.fim - prev))} dias antes` : "no prazo"}` : "") + " · "
+        : "") + (prev ? "no ritmo do período" : (ritmo > 0 ? "sem filtros de bacia/batelão/cota" : "sem produção no período")), null,
+      `Término projetado: volume que falta ÷ produtividade do período${B ? `. Término da dragagem na baseline: ${fData(B.fim)}.` : "."}`],
     ["Carregamento médio", fHr(tCarga), tCarga ? `${fN(1200 * (aj && volNom ? vol / volNom : 1) / tCarga)} m³/h` : "—"],
     ["Ciclo completo médio", fHr(tTot), "carga ao retorno"],
   ];
@@ -364,20 +367,41 @@ function renderCharts(cs){
   desenhar("cVol", {type:"bar", data:{labels:lbl, datasets:bats.map(b=>barra(b, vb[b], COR_BAT[b]||"--s-ts12", "v"))},
     options:base({plugins:{legend:{display:false}, tooltip:{callbacks:{label:x=>`${x.dataset.label}: ${fN(x.raw)} m³`, footer:t=>`Total: ${fN(t.reduce((s,x)=>s+x.raw,0))} m³`}}}, scales:{...base().scales, x:{...base().scales.x, stacked:true}, y:{...base().scales.y, stacked:true}}})});
 
-  // acumulado (toda a obra, com filtros de dimensão)
+  // acumulado × previsto (toda a obra, com filtros de dimensão), no agrupamento do cabeçalho (dia/semana/mês).
+  // Cada ponto = acumulado no fim do dia/semana/mês. Sem filtros: previsto pela baseline e tendência real
+  // (o que falta, no ritmo de produtividade do período — o mesmo da "Previsão de término").
   const todos = S.dados.ciclos.filter(c => passaDim(c) && c.vol != null && refData(c) != null).sort((a,b)=>refData(a)-refData(b));
-  const dias = []; for (let d = S.min; d <= S.max; d++) dias.push(d);
-  let soma = 0, j = 0; const acu = dias.map(d => { while (j < todos.length && refData(todos[j]) < d+1) soma += volDe(todos[j++]); return soma; });
-  const noPer = dias.map((d,i) => d >= S.de && d <= S.ate ? acu[i] : null);
-  const ds = [
-    {label:"Acumulado", data:acu, borderColor:css("--s-ts12"), backgroundColor:css("--s-ts12"), borderWidth:2, pointRadius:0, tension:0, order:2},
-    {label:"Período selecionado", data:noPer, borderColor:css("--s-ts12"), backgroundColor:css("--s-ts12")+"33", fill:"origin", borderWidth:0, pointRadius:0, order:3},
-  ];
   const semFiltro = !S.bacia && !S.bat && !S.cota;
-  if (semFiltro) ds.push({label:`Previsto (${fN(VOLUME_PROJETO)} m³)`, data:dias.map(()=>VOLUME_PROJETO), borderColor:css("--target"), borderDash:[5,4], borderWidth:1, pointRadius:0, order:1});
-  $("#subAcu").textContent = `${unid} desde ${fData(S.min)}` + (semFiltro ? ` · linha tracejada = volume previsto (${FONTE_PREVISTO})` : " · filtros aplicados");
-  desenhar("cAcu", {type:"line", data:{labels:dias.map(fDataC), datasets:ds},
-    options:base({plugins:{legend:{display:false}, tooltip:{filter:x=>x.datasetIndex!==1, callbacks:{label:x=>`${x.dataset.label}: ${fN(x.raw)} m³`}}}})});
+  const B = periodoBaseline(), atvBL = ATV().filter(a => a.vol > 0 && a.bl_ini != null && a.bl_fim != null);
+  const blAte = d => atvBL.length ? atvBL.reduce((s,a) => s + a.vol * fracLin(d+1, a.bl_ini, a.bl_fim), 0)     // por atividade (cronograma)
+    : B ? VOLUME_PROJETO * Math.max(0, Math.min(1, (d + 1 - B.ini) / B.dias)) : null;                            // linear (público)
+  let soma = 0, j = 0; const acuAte = d => { while (j < todos.length && refData(todos[j]) < d+1) soma += volDe(todos[j++]); return soma; };
+  // tendência parte do último dia com produção do período (mesma conta do card "Previsão de término")
+  const dA = Math.min(S.janela.fim, S.max), vA = todos.filter(c => refData(c) < dA + 1).reduce((s,c)=>s+volDe(c),0);
+  const ritmoT = S.janela.dias > 0 ? cs.filter(c=>c.vol!=null).reduce((s,c)=>s+volDe(c),0) / S.janela.dias : 0;
+  const fimT = semFiltro && ritmoT > 0 ? dA + Math.max(0, VOLUME_PROJETO - vA) / ritmoT : null;
+  const fimBalde = k => S.grupo === "dia" ? k : S.grupo === "semana" ? k + 6 : (()=>{ const x = s2d(k); return d2s(x.getUTCFullYear(), x.getUTCMonth()+2, 1) - 1; })();
+  const proxBalde = k => S.grupo === "mes" ? (()=>{ const x = s2d(k); return d2s(x.getUTCFullYear(), x.getUTCMonth()+2, 1); })() : k + (S.grupo === "dia" ? 1 : 7);
+  const ini = Math.min(S.min, semFiltro && B ? B.ini : S.min);
+  const fim = Math.min(ini + 730, Math.max(S.max, semFiltro && B ? B.fim : S.max, fimT ? Math.ceil(fimT) : S.max));
+  const kA = []; for (let k = chave(ini); k <= fim; k = proxBalde(k)) kA.push(k);
+  const real = kA.map(k => k > S.max ? null : acuAte(Math.min(fimBalde(k), S.max)));
+  const iA = kA.findIndex(k => fimBalde(k) >= dA);
+  const noPer = kA.map((k,i) => fimBalde(k) >= S.de && k <= S.ate ? real[i] : null);
+  const ds = [
+    {label:"Real", data:real, borderColor:css("--s-ts12"), backgroundColor:css("--s-ts12"), borderWidth:2.5, pointRadius:0, tension:0, order:2},
+    {label:"Período selecionado", data:noPer, borderColor:css("--s-ts12"), backgroundColor:css("--s-ts12")+"33", fill:"origin", borderWidth:0, pointRadius:0, order:4},
+  ];
+  if (semFiltro && B) ds.push({label:"Previsto (baseline)", data:kA.map(k => k > fim ? null : blAte(fimBalde(k))), borderColor:css("--muted"), borderDash:[6,4], borderWidth:1.8, pointRadius:0, order:3});
+  if (fimT) ds.push({label:"Tendência", data:kA.map((k,i) => i < iA ? null : i === iA ? vA : Math.min(VOLUME_PROJETO, vA + ritmoT * (fimBalde(k) - dA))),   // parte do ponto atual
+    borderColor:css("--s-ts13"), borderDash:[2,3], borderWidth:2.2, pointRadius:0, order:1});
+  const lgA = [`<span><i style="background:var(--s-ts12)"></i>Real</span>`];
+  if (semFiltro && B) lgA.push(`<span><i class="tr" style="border-color:var(--muted)"></i>Previsto (baseline) · término ${fData(B.fim)}</span>`);
+  if (fimT) lgA.push(`<span><i class="tr pt" style="border-color:var(--s-ts13)"></i>Tendência (${fN(ritmoT)} m³/dia) · término ${fData(fimT)}</span>`);
+  $("#lgAcu").innerHTML = lgA.join("");
+  $("#subAcu").textContent = `${unid} acumulados desde ${fData(S.min)}, por ${S.grupo === "mes" ? "mês" : S.grupo}` + (semFiltro ? ` · total previsto ${fN(VOLUME_PROJETO)} m³ (${FONTE_PREVISTO})` : " · filtros aplicados: sem previsto e tendência");
+  desenhar("cAcu", {type:"line", data:{labels:kA.map(k => S.grupo === "dia" ? fDataC(k) : rotulo(k)), datasets:ds},
+    options:base({plugins:{legend:{display:false}, tooltip:{filter:x=>x.dataset.label!=="Período selecionado" && x.raw!=null, callbacks:{label:x=>`${x.dataset.label}: ${fN(x.raw)} m³`}}}})});
 
   // produtividade m³/dia por balde
   const prod = z(); cs.forEach(c => { const i = idx.get(chave(refData(c))); if (i!=null && c.vol!=null) prod[i] += volDe(c); });
