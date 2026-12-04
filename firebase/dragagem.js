@@ -107,9 +107,6 @@ export function cronogramaDeDocs(info, docs) {
     atividades: docs.map(({ _id, ordem, ...a }) => { const x = { ...a }; DATAS_CR.forEach((k) => (x[k] = isoSerial(a[k]))); return x; }),
   };
 }
-/** Distribuição do volume dentro de cada atividade na baseline: curva em S (como o P6 distribui as unidades —
-    conferido com a curva LB do P6 em 29/11/2026). x = fração da duração (0..1) → fração do volume. Igual em painel/app.js. */
-export const curvaS = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * x * (10 - 15 * x + 6 * x * x); };
 /** volume previsto, período da dragagem na baseline e, por atividade, só bacia + datas da baseline + volume (o que a
     página de leitura precisa para a curva prevista; liberado pelo usuário em 04/12/2026 — nomes, tendência P6, pesos e
     a aba Cronograma continuam restritos) */
@@ -185,6 +182,9 @@ export function aplicarNoPainel(d, completo) {
     baseline_atividades: Array.isArray(r.baseline_atividades) ? r.baseline_atividades.map((a) => ({ ...a, bl_ini: isoSerial(a.bl_ini), bl_fim: isoSerial(a.bl_fim) })) : [] };
   if (completo && d.atividades.length) window.CRONOGRAMA = cronogramaDeDocs(p.cronograma, d.atividades);
   // batimetrias cadastradas (fator de ajuste por período); sem a lista, o painel usa o resultado único do legado
+  // calendário do recurso de avanço no P6 (dias da semana úteis + folgas), só para a curva prevista; não aparece em tela
+  const cal = p.calendario_avanco;
+  window.CALENDARIO_AVANCO = cal && Array.isArray(cal.uteis) ? { uteis: cal.uteis, folgas: (cal.folgas || []).map(isoSerial) } : null;
   window.BATIMETRIAS = Array.isArray(p.batimetrias)
     ? p.batimetrias.map((b) => ({ data: isoSerial(b.data), volume: b.volume, tipo: b.tipo || "acumulado", obs: b.obs || "" }))
     : undefined;
