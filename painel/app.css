@@ -377,3 +377,4 @@ body.relAberto{overflow:hidden}
 /* legenda de linhas tracejadas (curva acumulado × previsto) */
 .legend i.tr{width:18px;height:0;border-radius:0;background:none !important;border-top:2px dashed}
 .legend i.tr.pt{border-top-style:dotted;border-top-width:3px}
+form input.calc{background:var(--panel2,transparent);color:var(--muted);cursor:default}

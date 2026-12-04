@@ -76,6 +76,17 @@ function lerQuadrantes(txt){
 }
 
 /* ============ Leitura da planilha ============ */
+/* Bacia vem dos QUADRANTES, não do texto digitado: malha Sul (cota -14, até 4A/5A/6A) e platô -5 (cota -08) = Sul;
+   malha Norte (cota -15, de 9X/10X em diante) = Norte — confere com os platôs do projeto executivo DRA-DWG-00001-A.
+   pesoB = fração do ciclo em cada bacia (quadrantes rateados igualmente, como no mapa). Sem quadrante reconhecido,
+   vale a bacia digitada. */
+const baciaQ = q => { const b = window.MAPA_BASE?.malha?.[q]?.bloco; return !b ? null : b === "norte" ? "NORTE" : "SUL"; };
+function pesoBacias(quads, declarada){
+  const p = {}; let n = 0;
+  quads.forEach(q => { const b = baciaQ(q); if (b) { p[b] = (p[b] || 0) + 1; n++; } });
+  if (n) { for (const k in p) p[k] /= n; return p; }
+  const ds = declarada.split(/\s*\/\s*/).filter(Boolean); ds.forEach(b => p[b] = 1 / ds.length); return p;
+}
 function interpretar(linhas){
   const cfg = {batimetria:null, acumulado:null, fator:null};
   for (const l of linhas.slice(0,8)) for (let i=0;i<l.length-1;i++) {
@@ -114,9 +125,10 @@ function interpretar(linhas){
     if (vol == null && t.fim != null) { vol = 1200; volAj = cfg.fator ? 1200*cfg.fator : null; estimado = true;
       if (t.ret != null) av.push("Ciclo completo sem volume lançado — estimado em 1.200 m³"); }
     if (vol != null && volAj == null && cfg.fator) volAj = vol * cfg.fator;
-    const bacia = String(c(0)).trim().toUpperCase();
+    const bacia = String(c(0)).trim().toUpperCase(), pesoB = pesoBacias(q.lista, bacia);
+    const bacias = ["NORTE", "SUL"].filter(b => pesoB[b]).concat(Object.keys(pesoB).filter(b => b !== "NORTE" && b !== "SUL"));
     ciclos.push({
-      n:num, linha:i+1, bacia, bacias: bacia.split(/\s*\/\s*/),
+      n:num, linha:i+1, bacia, bacias, pesoB, baciaTxt: bacias.join(" / "),
       quadTxt: c(1) == null ? "" : String(c(1)), quads:q.lista,
       cota: typeof c(2) === "number" ? c(2) : null,
       bat: String(c(3)||"").trim().toUpperCase(),
@@ -202,6 +214,8 @@ const refData = c => S.ref === "fim" ? (c.t.fim ?? c.t.ini) : S.ref === "desc" ?
 const passaDim = c => (!S.bacia || c.bacias.includes(S.bacia)) && (!S.bat || c.bat === S.bat) && (!S.cota || String(c.cota) === S.cota);
 const noPeriodo = c => { const r = refData(c); return r != null && r >= S.de && r < S.ate + 1; };
 const volDe = c => S.vol === "aj" ? (c.volAj ?? 0) : (c.vol ?? 0);
+// parte do ciclo que cai na bacia filtrada (pelos quadrantes); sem filtro de bacia, o ciclo todo
+const fracB = c => S.bacia ? (c.pesoB[S.bacia] || 0) : 1, volF = c => volDe(c) * fracB(c);
 const filtrados = () => S.dados.ciclos.filter(c => passaDim(c) && noPeriodo(c));
 
 function chave(s){
@@ -279,8 +293,8 @@ function renderNotaBat(cs, corte){
 }
 function renderKpis(cs){
   const comVol = cs.filter(c => c.vol != null);       // médias só com ciclos que já têm volume apontado
-  const vol = comVol.reduce((s,c)=>s+volDe(c),0);
-  const volNom = comVol.reduce((s,c)=>s+c.vol,0);
+  const vol = comVol.reduce((s,c)=>s+volF(c),0);
+  const volNom = comVol.reduce((s,c)=>s+c.vol*fracB(c),0);
   const J = S.janela, dias = J.dias;
   const completos = cs.filter(c => c.status === "Completo").length;
   const tCarga = media(comVol.map(c=>c.h.carga)), tTot = media(comVol.map(c=>c.h.total));
@@ -362,7 +376,7 @@ function renderCharts(cs){
   // volume por batelão
   const bats = [...new Set(S.dados.ciclos.map(c=>c.bat))].sort();
   const vb = Object.fromEntries(bats.map(b=>[b,z()]));
-  cs.forEach(c => { const i = idx.get(chave(refData(c))); if (i!=null && c.vol!=null) vb[c.bat][i] += volDe(c); });
+  cs.forEach(c => { const i = idx.get(chave(refData(c))); if (i!=null && c.vol!=null) vb[c.bat][i] += volF(c); });
   $("#subVol").textContent = `${unid} por batelão`;
   desenhar("cVol", {type:"bar", data:{labels:lbl, datasets:bats.map(b=>barra(b, vb[b], COR_BAT[b]||"--s-ts12", "v"))},
     options:base({plugins:{legend:{display:false}, tooltip:{callbacks:{label:x=>`${x.dataset.label}: ${fN(x.raw)} m³`, footer:t=>`Total: ${fN(t.reduce((s,x)=>s+x.raw,0))} m³`}}}, scales:{...base().scales, x:{...base().scales.x, stacked:true}, y:{...base().scales.y, stacked:true}}})});
@@ -370,8 +384,8 @@ function renderCharts(cs){
   // acumulado × previsto, no agrupamento do cabeçalho (dia/semana/mês): cada ponto = acumulado no fim do dia/semana/mês.
   // Previsto pela baseline e tendência real (o que falta, no ritmo de produtividade do período — o mesmo do card
   // "Previsão de término"). Com filtro de bacia, só a baseline das atividades daquela bacia (volume e datas do
-  // cronograma), sem tendência; o ciclo que pegou as duas bacias conta metade em cada. Filtro de batelão ou cota: só o real.
-  const peso = c => S.bacia && c.bacias.length > 1 ? 1 / c.bacias.length : 1, volB = c => volDe(c) * peso(c);
+  // cronograma), sem tendência; o ciclo conta pela fração dos seus quadrantes na bacia. Filtro de batelão ou cota: só o real.
+  const volB = volF;
   const todos = S.dados.ciclos.filter(c => passaDim(c) && c.vol != null && refData(c) != null).sort((a,b)=>refData(a)-refData(b));
   const baciaAtv = a => /bacia norte/i.test(a.nome || "") ? "NORTE" : /bacia sul/i.test(a.nome || "") ? "SUL" : a.bloco === "norte" ? "NORTE" : a.bloco ? "SUL" : null;
   const atvBL = ATV().filter(a => a.vol > 0 && a.bl_ini != null && a.bl_fim != null && (!S.bacia || baciaAtv(a) === S.bacia));
@@ -408,15 +422,15 @@ function renderCharts(cs){
   const nomeB = S.bacia ? "bacia " + S.bacia[0] + S.bacia.slice(1).toLowerCase() : "";
   $("#subAcu").textContent = `${unid} acumulados desde ${fData(S.min)}, por ${S.grupo === "mes" ? "mês" : S.grupo}` + (
     !comPrev ? (S.bacia && !S.bat && !S.cota ? ` · ${nomeB}: previsto por bacia só para quem vê o cronograma` : " · filtro de batelão/cota: sem previsto e tendência")
-    : S.bacia ? ` · ${nomeB}: ${fN(alvo)} m³ previstos pela baseline (atividades do cronograma da bacia; ciclo nas duas bacias conta metade)`
+    : S.bacia ? ` · ${nomeB}: ${fN(alvo)} m³ previstos pela baseline (atividades do cronograma da bacia; volume real pelos quadrantes de cada ciclo)`
     : ` · total previsto ${fN(VOLUME_PROJETO)} m³ (${FONTE_PREVISTO})`);
   desenhar("cAcu", {type:"line", data:{labels:kA.map(k => S.grupo === "dia" ? fDataC(k) : rotulo(k)), datasets:ds},
     options:base({plugins:{legend:{display:false}, tooltip:{filter:x=>x.dataset.label!=="Período selecionado" && x.raw!=null, callbacks:{label:x=>`${x.dataset.label}: ${fN(x.raw)} m³`}}}})});
 
   // produtividade m³/dia por balde
-  const prod = z(); cs.forEach(c => { const i = idx.get(chave(refData(c))); if (i!=null && c.vol!=null) prod[i] += volDe(c); });
+  const prod = z(); cs.forEach(c => { const i = idx.get(chave(refData(c))); if (i!=null && c.vol!=null) prod[i] += volF(c); });
   const prodDia = prod.map((v,i)=> v / diasNoBalde(ks[i]));
-  const med = cs.length ? cs.reduce((s,c)=>s+(c.vol!=null?volDe(c):0),0) / S.janela.dias : 0;
+  const med = cs.length ? cs.reduce((s,c)=>s+(c.vol!=null?volF(c):0),0) / S.janela.dias : 0;
   desenhar("cProd", {type:"bar", data:{labels:lbl, datasets:[
       {...barra("m³/dia", prodDia, "--s-ts12"), order:2},
       {type:"line", label:`Média do período (${fN(med)} m³/dia)`, data:ks.map(()=>med), borderColor:css("--target"), borderDash:[5,4], borderWidth:1, pointRadius:0, order:1}]},
@@ -424,7 +438,7 @@ function renderCharts(cs){
 
   // ciclos por bacia
   const cb = {NORTE:z(), SUL:z()};
-  cs.forEach(c => { const i = idx.get(chave(refData(c))); if (i==null) return; c.bacias.forEach(b => { (cb[b] ||= z())[i] += 1 / c.bacias.length; }); });
+  cs.forEach(c => { const i = idx.get(chave(refData(c))); if (i==null) return; c.bacias.forEach(b => { if (!S.bacia || b === S.bacia) (cb[b] ||= z())[i] += c.pesoB[b]; }); });
   desenhar("cCic", {type:"bar", data:{labels:lbl, datasets:Object.keys(cb).map(b=>barra(b==="NORTE"?"Norte":b==="SUL"?"Sul":b, cb[b], COR_BACIA[b]||"--s-norte", "c"))},
     options:base({plugins:{tooltip:{callbacks:{label:x=>`${x.dataset.label}: ${fN(x.raw, x.raw%1?1:0)} ciclos`}}}, scales:{...base().scales, x:{...base().scales.x, stacked:true}, y:{...base().scales.y, stacked:true, ticks:{color:css("--muted"), precision:0}}}})});
 
@@ -442,7 +456,7 @@ function renderCharts(cs){
     options:base({indexAxis:"y", interaction:{mode:"index", axis:"y", intersect:false}, plugins:{tooltip:{callbacks:{label:x=>`${x.dataset.label}: ${fHr(x.raw)}`, footer:t=>`Ciclo: ${fHr(t.reduce((s,x)=>s+x.raw,0))}`}}},
       scales:{x:{stacked:true, grid:{color:css("--grid")}, ticks:{color:css("--muted"), callback:v=>v+"h"}, border:{display:false}}, y:{stacked:true, grid:{display:false}, ticks:{color:css("--muted")}}}})});
   $("#tabBat").innerHTML = `<table class="ciclos"><tr><th>Batelão</th><th>Ciclos</th><th>Volume (m³)</th><th>Carga média</th><th>Ciclo médio</th><th>m³/dia</th></tr>${bats.map(b=>{
-    const g = cs.filter(c=>c.bat===b), v = g.reduce((s,c)=>s+(c.vol!=null?volDe(c):0),0);
+    const g = cs.filter(c=>c.bat===b), v = g.reduce((s,c)=>s+(c.vol!=null?volF(c):0),0);
     return `<tr><td><span class="dot" style="background:var(${COR_BAT[b]||"--s-ts12"})"></span>${b}</td><td>${g.length}</td><td>${fN(v)}</td><td>${fHr(media(g.map(c=>c.h.carga)))}</td><td>${fHr(media(g.map(c=>c.h.total)))}</td><td>${fN(v/Math.max(1,Math.min(S.ate,S.max)-S.de+1))}</td></tr>`;}).join("")}</table>`;
 
   // histograma carregamento
@@ -453,7 +467,7 @@ function renderCharts(cs){
 
   // volume por cota
   const cotas = [...new Set(S.dados.ciclos.map(c=>c.cota).filter(v=>v!=null))].sort((a,b)=>b-a);
-  const vc = cotas.map(k => cs.filter(c=>c.cota===k && c.vol!=null).reduce((s,c)=>s+volDe(c),0));
+  const vc = cotas.map(k => cs.filter(c=>c.cota===k && c.vol!=null).reduce((s,c)=>s+volF(c),0));
   desenhar("cCota", {type:"bar", data:{labels:cotas.map(k=>`Platô ${k} m`), datasets:[{...barra("Volume", vc, "--s-ts12"), borderRadius:{topRight:4,bottomRight:4}, borderSkipped:"left", maxBarThickness:30}]},
     options:base({indexAxis:"y", interaction:{mode:"index", axis:"y", intersect:false}, plugins:{tooltip:{callbacks:{label:x=>`${fN(x.raw)} m³ · ${cs.filter(c=>c.cota===cotas[x.dataIndex]).length} ciclos`}}},
       scales:{x:{grid:{color:css("--grid")}, ticks:{color:css("--muted"), callback:v=>fN(v)}, border:{display:false}, beginAtZero:true}, y:{grid:{display:false}, ticks:{color:css("--muted")}}}})});
@@ -735,6 +749,7 @@ function agregarCelulas(limiteAte){
     const r = refData(c); if (r == null || r < ini || r >= fimE) continue;
     const n = c.quads.length || 1;
     for (const q of c.quads) {
+      if (S.bacia && baciaQ(q) && baciaQ(q) !== S.bacia) continue;     // quadrante da outra bacia
       const o = m.get(q) || {q, vol:0, cic:0, ult:-Infinity, cota:0, ciclos:[], bacias:{}};
       o.vol += (c.vol!=null ? volDe(c) : 0) / n; o.cic += 1; o.ult = Math.max(o.ult, r); o.cota = Math.min(o.cota, c.cota ?? 0);
       o.ciclos.push(c); c.bacias.forEach(b => o.bacias[b] = (o.bacias[b]||0)+1);
@@ -1001,14 +1016,14 @@ function renderGantt(cs){
   const porN = new Map(S.dados.ciclos.map(c=>[String(c.n),c]));
   $("#gantt").querySelectorAll(".gseg").forEach(r => {
     const c = porN.get(r.dataset.n);
-    r.addEventListener("mousemove", e => mostrarTip(e, `<b>Ciclo ${c.n}</b> · ${c.bat} · ${c.bacia}<br>Quadrantes: ${c.quadTxt}<br>Carga: ${fDH(c.t.ini)} → ${fDH(c.t.fim)} (${fHr(c.h.carga)})<br>Saída ${fDH(c.t.sai)} · Despejo ${fDH(c.t.des)}<br>Retorno ${fDH(c.t.ret)} · Ciclo ${fHr(c.h.total)}`));
+    r.addEventListener("mousemove", e => mostrarTip(e, `<b>Ciclo ${c.n}</b> · ${c.bat} · ${c.baciaTxt}<br>Quadrantes: ${c.quadTxt}<br>Carga: ${fDH(c.t.ini)} → ${fDH(c.t.fim)} (${fHr(c.h.carga)})<br>Saída ${fDH(c.t.sai)} · Despejo ${fDH(c.t.des)}<br>Retorno ${fDH(c.t.ret)} · Ciclo ${fHr(c.h.total)}`));
     r.addEventListener("mouseleave", esconderTip);
   });
 }
 
 /* ============ Tabela ============ */
 const COLS = [
-  ["n","Ciclo",c=>c.n],["bacia","Bacia",c=>c.bacia],["quadTxt","Quadrantes",c=>c.quadTxt],["cota","Cota",c=>c.cota],["bat","Batelão",c=>c.bat],
+  ["n","Ciclo",c=>c.n],["baciaTxt","Bacia",c=>c.baciaTxt],["quadTxt","Quadrantes",c=>c.quadTxt],["cota","Cota",c=>c.cota],["bat","Batelão",c=>c.bat],
   ["ini","Início carga",c=>c.t.ini,fDH],["fim","Fim carga",c=>c.t.fim,fDH],["carga","Carga",c=>c.h.carga,fHr],["espera","Espera",c=>c.h.espera,fHr],
   ["sai","Saída",c=>c.t.sai,fDH],["des","Despejo",c=>c.t.des,fDH],["ret","Retorno",c=>c.t.ret,fDH],["total","Ciclo",c=>c.h.total,fHr],
   ["vol","Volume (m³)",c=>c.vol!=null?volDe(c):null,v=>fN(v)],["status","Situação",c=>c.status],
@@ -1139,8 +1154,8 @@ function docDoCiclo(c){
     volume:c.estimado ? null : c.vol, obs_rdo:c.orig?.obs ?? null, notas:c.orig?.notas || [], correcoes:c.orig?.correcoes || []};
 }
 function baciaDosQuadrantes(txt){
-  const bl = new Set(lerQuadrantes(txt).lista.map(q => window.MAPA_BASE?.malha?.[q]?.bloco).filter(Boolean).map(b => b.toUpperCase()));
-  return bl.size === 2 ? "NORTE / SUL" : bl.size === 1 ? [...bl][0] : null;
+  const bl = new Set(lerQuadrantes(txt).lista.map(baciaQ).filter(Boolean));
+  return bl.size === 2 ? "NORTE/SUL" : bl.size === 1 ? [...bl][0] : null;
 }
 function abrirCiclo(n){
   if (!window.FB?.salvarCiclo) { $("#cicRes").innerHTML = `<span class="erro">Firebase indisponível ou página antiga em cache.</span> Recarregue com Ctrl+Shift+R.`; return; }
@@ -1156,6 +1171,7 @@ function abrirCiclo(n){
   const f = $("#fCiclo");
   CAMPOS_CIC.forEach(k => { f.elements[k].value = d[k] ?? ""; });
   f.elements.numero.readOnly = !!c;
+  f.elements.bacia.value = baciaDosQuadrantes(d.quadrantes) ?? (c ? d.bacia ?? "" : "");
   $("#dlCota").innerHTML = [...new Set(cs.map(x => x.cota).filter(v => v != null))].map(v => `<option value="${v}">`).join("");
   $("#dlgTit").textContent = c ? `Editar ciclo ${c.n}` : "Novo ciclo";
   validarCiclo(); $("#dlgCiclo").showModal();
@@ -1166,7 +1182,7 @@ function lerFormCiclo(){
   const qt = txt("quadrantes"), ql = lerQuadrantes(qt);
   const d = {numero:num("numero"), batelao:(txt("batelao") || "").toUpperCase().replace(/\s+/g,"") || null, rdo:txt("rdo"),
     quadrantes: qt && !ql.erros.length ? ql.lista.join("/") : qt,
-    bacia:txt("bacia"), cota:num("cota"), volume:num("volume"), obs_rdo:txt("obs_rdo")};
+    bacia: baciaDosQuadrantes(qt) ?? CIC?.antes?.bacia ?? null, cota:num("cota"), volume:num("volume"), obs_rdo:txt("obs_rdo")};
   HORAS_CIC.forEach(([k]) => d[k] = f[k].value || null);
   return d;
 }
@@ -1177,7 +1193,7 @@ function validarCiclo(){
   if (!d.batelao) erros.push("informe o batelão");
   if (!d.inicio_carga) erros.push("informe o início do carregamento");
   const q = lerQuadrantes(d.quadrantes);
-  if (!d.quadrantes) avisos.push("sem quadrante: o ciclo não aparece no mapa");
+  if (!d.quadrantes) avisos.push("sem quadrante: o ciclo não aparece no mapa nem entra no filtro de bacia");
   if (q.erros.length) avisos.push(`quadrante não reconhecido: ${q.erros.join(", ")}`);
   const fora = q.lista.filter(x => window.MAPA_BASE?.malha && !window.MAPA_BASE.malha[x]);
   if (fora.length) avisos.push(`quadrante fora da malha do mapa: ${fora.join(", ")}`);
@@ -1233,7 +1249,7 @@ if (EDICAO) {
   $("#btnCicNovo").onclick = () => abrirCiclo(null);
   const f = $("#fCiclo");
   f.addEventListener("input", e => {
-    if (e.target.name === "quadrantes") { const b = baciaDosQuadrantes(e.target.value); if (b) f.elements.bacia.value = b; }
+    if (e.target.name === "quadrantes") f.elements.bacia.value = baciaDosQuadrantes(e.target.value) ?? (CIC?.antes?.bacia || "");
     if (e.target.name === "despejo" && e.target.value && f.elements.volume.value === "") f.elements.volume.value = 1200;
     validarCiclo();
   });

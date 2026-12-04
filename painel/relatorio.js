@@ -163,7 +163,7 @@
       const ate1 = (f) => S.dados.ciclos.filter((c) => c.vol != null && dia(c) != null && dia(c) < R.corte && f(c));
       const soma = (l, rateio) => l.reduce((s, c) => s + (c.volAj ?? 0) * (rateio ? rateio(c) : 1), 0);
       const grupos = [
-        ...["NORTE", "SUL"].map((b) => { const l = ate1((c) => c.bacias.includes(b)); return [`Bacia ${b[0] + b.slice(1).toLowerCase()}`, soma(l, (c) => c.bacias.length ? 1 / c.bacias.length : 1), l.length]; }),
+        ...["NORTE", "SUL"].map((b) => { const l = ate1((c) => c.pesoB[b] > 0); return [`Bacia ${b[0] + b.slice(1).toLowerCase()}`, soma(l, (c) => c.pesoB[b]), l.length]; }),
         ...[...new Set(S.dados.ciclos.map((c) => c.bat))].sort().map((t) => { const l = ate1((c) => c.bat === t); return [`Batelão ${t}`, soma(l), l.length]; }),
       ];
       cards = grupos.map(([n, v, k]) => `<div class="rf-seg"><div class="rf-seg-n">${esc(n)}</div><div class="rf-seg-v">${fN(v)} <small>m³</small></div><div class="rf-seg-q">${k} ciclos · ${pc(v / R.acu)} do dragado</div></div>`).join("");
