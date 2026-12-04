@@ -155,7 +155,8 @@
     // cartões de baixo: atividades do cronograma (quem vê o cronograma) ou bacias e batelões (público)
     let cards;
     if (R.ativ) cards = R.ativ.map((x) => `<div class="rf-seg"><div class="rf-seg-n">${esc(x.a.rotulo)} <small>${x.a.id}</small></div><div class="rf-seg-v">${pc(x.pct)}</div>${barra(x.pct, x.bl, temP6 ? x.p6 : null)}
-      <div class="rf-seg-q">${fN(x.E)} de ${fN(x.a.vol)} m³ · base ${pc(x.bl)}</div></div>`).join("");
+      <div class="rf-seg-q">${fN(x.E)} de ${fN(x.a.vol)} m³</div>
+      <div class="rf-seg-p">${temP6 ? `<span><i class="t"></i>tendência ${pc(x.p6)}</span>` : ""}<span><i class="b"></i>baseline ${pc(x.bl)}</span></div></div>`).join("");
     else {
       const ate1 = (f) => S.dados.ciclos.filter((c) => c.vol != null && dia(c) != null && dia(c) < R.corte && f(c));
       const soma = (l, rateio) => l.reduce((s, c) => s + (c.volAj ?? 0) * (rateio ? rateio(c) : 1), 0);
@@ -165,8 +166,7 @@
       ];
       cards = grupos.map(([n, v, k]) => `<div class="rf-seg"><div class="rf-seg-n">${esc(n)}</div><div class="rf-seg-v">${fN(v)} <small>m³</small></div><div class="rf-seg-q">${k} ciclos · ${pc(v / R.acu)} do dragado</div></div>`).join("");
     }
-    const P = S.dados.bat, bats = P?.per?.length ? P.per.slice(-3).map((p) => `<div><b>${pc(p.fator)}</b><span>${esc(p.b.obs || "Batimetria")} · ${fData(p.ate)}</span></div>`).join("")
-      + (P.nDepois ? `<div class="est"><b>${pc(P.fAcu)}</b><span>acumulado, após ${fDataC(P.desde)}</span></div>` : "") : `<p class="rf-vazio">Sem batimetria cadastrada</p>`;
+    const P = S.dados.bat, bats = P?.per?.length ? P.per.slice(-3).map((p) => `<div><b>${fN(p.acu)} <small>m³</small></b><span>${esc(p.b.obs || "Batimetria")} · ${fData(p.ate)}</span></div>`).join("") : `<p class="rf-vazio">Sem batimetria cadastrada</p>`;
     $("#relFolha").innerHTML = `
       <div class="rf-cab">
         <div><h1>Avanço da dragagem</h1><p>Bacia de evolução · WS-F3 — Consórcio Santa Dulce</p></div>
@@ -187,14 +187,14 @@
             <h3>Avanço físico</h3>
             <div class="rf-hero-l"><div class="rf-big">${pc(R.pct, 2)}</div>
               <div class="rf-prev"><p class="rf-prev-t">Previsto em ${fDataC(ate)}</p>
-                ${temP6 ? `<div><span>Cronograma P6</span><b>${pc(R.p6, 2)}</b>${desvio(R.pct, R.p6)}</div>` : ""}
+                ${temP6 ? `<div><span>Tendência</span><b>${pc(R.p6, 2)}</b>${desvio(R.pct, R.p6)}</div>` : ""}
                 <div><span>Baseline</span><b>${pc(R.bl, 2)}</b>${desvio(R.pct, R.bl)}</div></div></div>
             ${barra(R.pct, R.bl, temP6 ? R.p6 : null, true)}
             <div class="rf-hero-r"><div class="rf-cont"><b>${fN(R.acu)}</b> de ${fN(VOLUME_PROJETO)} m³ dragados · faltam <b>${fN(R.resta)}</b> m³</div>
-              <div class="rf-mk"><span><i class="g"></i>Realizado</span>${temP6 ? `<span><i class="t"></i>Cronograma</span>` : ""}<span><i class="b"></i>Baseline</span></div></div>
+              <div class="rf-mk"><span><i class="g"></i>Realizado</span>${temP6 ? `<span><i class="t"></i>Tendência</span>` : ""}<span><i class="b"></i>Baseline</span></div></div>
           </div>
           <div class="rf-card"><h3>${esc(nomePer)} <small>${fData(de)} a ${fData(ate)}</small></h3>
-            <div class="rf-kpis mini q4"><div><b>${fN(R.vol)} <small>m³</small></b><span>dragados (ajustado)</span></div>
+            <div class="rf-kpis mini q4"><div><b>${fN(R.vol)} <small>m³</small></b><span>dragados</span></div>
               <div><b>${R.cs.length}</b><span>ciclos</span></div>
               <div><b>${fN(R.ritmo)}</b><span>m³/dia${R.prodPrev ? ` · prev. ${fN(R.prodPrev)}` : ""}</span></div>
               <div><b>${R.diasProd}</b><span>dias com produção</span></div></div>
@@ -206,11 +206,11 @@
               <div><b>${fHr(R.tTot)}</b><span>ciclo completo médio</span></div>
               <div><b>${fHr(R.tCarga)}</b><span>carregamento médio</span></div></div>
           </div>
-          <div class="rf-card"><h3>Fator de ajuste (batimetrias)</h3><div class="rf-bats">${bats}</div></div>
+          <div class="rf-card"><h3>Batimetrias <small>volume acumulado medido</small></h3><div class="rf-bats">${bats}</div></div>
         </div>
       </div>
-      <div class="rf-rod">Volume ajustado pelo fator da batimetria de cada período (data de início do carregamento; depois da última, fator acumulado).
-        Previsto: ${R.prevFonte === "cronograma" ? `baseline e cronograma P6 (status ${fData(DS)}) por atividade` : "baseline linear da dragagem"} · ${fN(VOLUME_PROJETO)} m³ previstos.
+      <div class="rf-rod">Volumes corrigidos pelas batimetrias (depois da última, estimados).
+        Previsto: ${R.prevFonte === "cronograma" ? `tendência = cronograma atualizado (status ${fData(DS)}); baseline = planejamento original` : "baseline linear da dragagem"} · ${fN(VOLUME_PROJETO)} m³ previstos.
         Gerado em ${new Date().toLocaleDateString("pt-BR")} às ${new Date().toTimeString().slice(0, 5)}.</div>`;
     escalar();
   }

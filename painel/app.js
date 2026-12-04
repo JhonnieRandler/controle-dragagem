@@ -828,9 +828,14 @@ function contornosZonas(txt){
     const d = ares.filter(([a, b, q]) => Math.hypot(b[0]-a[0], b[1]-a[1]) > .3 && !ares.some(([c, e, r]) => r !== q && ((perto(a, c) && perto(b, e)) || (perto(a, e) && perto(b, c)))))
       .map(([a, b]) => `M${a[0].toFixed(1)},${a[1].toFixed(1)}L${b[0].toFixed(1)},${b[1].toFixed(1)}`).join("");
     o += `<path d="${d}" fill="none" stroke="var(--s-ts13)" stroke-width="1.1" stroke-linecap="round" pointer-events="none"/>`;
-    const vs = qs.flatMap(q => poly[q]), ym = Math.max(...vs.map(p=>p[1])), xm = (Math.min(...vs.map(p=>p[0])) + Math.max(...vs.map(p=>p[0]))) / 2;
-    const yl = ym + 4.6 + (rotPlatos.some(([px,py]) => Math.abs(px - xm) < 22 && Math.abs(py + 5 - (ym + 4.6)) < 4) ? 5 : 0);
-    const t2 = txt ? txt(at) : "";
+    // rótulo centrado na borda de cima (fases da -14, encostadas no cais) ou na de baixo (demais),
+    // sob os quadrantes que tocam essa borda — fora das células e dos rótulos dos platôs
+    const vs = qs.flatMap(q => poly[q]), t2 = txt ? txt(at) : "", acima = at.bloco === "sul";
+    const yb = acima ? Math.min(...vs.map(p=>p[1])) : Math.max(...vs.map(p=>p[1]));
+    const borda = vs.filter(p => Math.abs(p[1] - yb) < 4), xm = (Math.min(...borda.map(p=>p[0])) + Math.max(...borda.map(p=>p[0]))) / 2;
+    let yl;
+    if (acima) yl = yb - 1.6 - (t2 ? 4.6 : 0);
+    else { yl = yb + 4.6; if (rotPlatos.some(([px,py]) => Math.abs(px - xm) < 22 && Math.abs(py + 5 - yl) < 4)) yl += 5; }
     o += `<text x="${xm.toFixed(1)}" y="${yl.toFixed(1)}" text-anchor="middle" font-size="3.8" font-weight="600" fill="var(--s-ts13)" pointer-events="none">${at.rotulo}${t2 ? `<tspan x="${xm.toFixed(1)}" dy="4.6" font-weight="700">${t2}</tspan>` : ""}</text>`;
   });
   return o;
