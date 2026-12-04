@@ -212,6 +212,9 @@
       <div class="rf-rod">Volumes corrigidos pelas batimetrias (depois da última, estimados).
         Previsto: ${R.prevFonte === "cronograma" ? `tendência = cronograma atualizado (status ${fData(DS)}); baseline = planejamento original` : "baseline linear da dragagem"} · ${fN(VOLUME_PROJETO)} m³ previstos.
         Gerado em ${new Date().toLocaleDateString("pt-BR")} às ${new Date().toTimeString().slice(0, 5)}.</div>`;
+    // as duas colunas terminam na mesma linha: o cartão do mapa cresce até o fim da coluna da direita
+    const esq = $("#relFolha .rf-esq"), dir = $("#relFolha .rf-dir");
+    esq.style.height = ""; esq.style.height = Math.max(esq.offsetHeight, dir.offsetHeight) + "px";
     escalar();
   }
 
