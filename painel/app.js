@@ -307,9 +307,9 @@ function renderKpis(cs){
   const prev = ritmo > 0 && !S.bacia && !S.bat && !S.cota ? J.fim + resta / ritmo : null;
   const corte = Math.min(S.ate, S.max);
 
-  // avanço previsto na data de corte: baseline linear (mesma hipótese da produtividade prevista, 24 h/dia)
+  // avanço previsto na data de corte: baseline do cronograma (curva em S por atividade, como o P6)
   const B = periodoBaseline();
-  const pctPrev = B ? Math.min(1, Math.max(0, (corte + 1 - B.ini) / B.dias)) : null;
+  const pctPrev = blFrac(corte);
   const dPP = pctPrev != null ? (pct - pctPrev) * 100 : null;
 
   // ciclos restantes: volume que falta ÷ volume médio por ciclo (ajustado ou nominal)
@@ -334,7 +334,7 @@ function renderKpis(cs){
   ];
   const tag = dPP == null ? "" : `<span class="dtag ${dPP >= 0 ? "pos" : "neg"}">${dPP >= 0 ? "+" : "−"}${fN(Math.abs(dPP),1)} p.p. ${dPP >= 0 ? "à frente" : "atrás"}</span>`;
   const hero = `<div class="kpi hero" title="${esc(`Volume ${aj ? "ajustado" : "nominal"} acumulado até ${fData(corte)} sobre o previsto no ${FONTE_PREVISTO}.`
-      + (B ? ` Previsto: baseline linear de ${fData(B.ini)} a ${fData(B.fim)}.` : ""))}">
+      + (B ? ` Previsto: baseline do cronograma (${fData(B.ini)} a ${fData(B.fim)}), cada atividade em curva em S como no P6.` : ""))}">
     <div class="t">Avanço do projeto</div>
     <div class="v">${fN(pct*100,1)}%<small>real</small></div>
     <div class="s">${fN(acu)} de ${fN(VOLUME_PROJETO)} m³ · faltam ${fN(resta)} m³</div>
@@ -393,8 +393,8 @@ function renderCharts(cs){
   const Bg = periodoBaseline();
   const B = !comPrev ? null : atvBL.length ? {ini: Math.min(...atvBL.map(a=>a.bl_ini)), fim: Math.max(...atvBL.map(a=>a.bl_fim))} : Bg;
   const alvo = S.bacia ? atvBL.reduce((s,a)=>s+a.vol,0) : VOLUME_PROJETO;
-  const blAte = d => atvBL.length ? atvBL.reduce((s,a) => s + a.vol * fracLin(d+1, a.bl_ini, a.bl_fim), 0)     // por atividade (cronograma)
-    : alvo * Math.max(0, Math.min(1, (d + 1 - B.ini) / (B.fim - B.ini + 1)));                                    // linear (público)
+  const blAte = d => atvBL.length ? atvBL.reduce((s,a) => s + a.vol * fracS(d+1, a.bl_ini, a.bl_fim), 0)       // por atividade (cronograma), curva em S
+    : alvo * (blFrac(d) ?? 0);                                                                                   // público: curva do resumo
   let soma = 0, j = 0; const acuAte = d => { while (j < todos.length && refData(todos[j]) < d+1) soma += volB(todos[j++]); return soma; };
   // tendência parte do último dia com produção do período (mesma conta do card "Previsão de término")
   const dA = Math.min(S.janela.fim, S.max), vA = todos.filter(c => refData(c) < dA + 1).reduce((s,c)=>s+volB(c),0);
@@ -496,6 +496,18 @@ function execPorAtividade(){              // id -> Map(dia -> m³); volume do ci
 }
 const somaAte = (mapa, lim) => { let s = 0; if (mapa) for (const [d,v] of mapa) if (d < lim) s += v; return s; };
 const fracLin = (x, a, b) => a == null || b == null ? 0 : Math.max(0, Math.min(1, (x - a) / Math.max(1, b + 1 - a)));
+/* baseline dentro de cada atividade: curva em S, como o P6 distribui as unidades (conferido com a curva LB do P6 em
+   29/11/2026: 39,05% aqui × 38,97% lá; a distribuição linear dava 44%). Igual a curvaS em firebase/dragagem.js. */
+const fracS = (x, a, b) => { const t = fracLin(x, a, b); return t * t * t * (10 - 15 * t + 6 * t * t); };
+/* fração do projeto prevista na baseline no FIM do dia d: pelas atividades (quem vê o cronograma), pela curva
+   publicada no resumo (público) ou, sem nada disso, linear no período da baseline */
+function blFrac(d){
+  const atv = ATV().filter(a => a.vol > 0 && a.bl_ini != null && a.bl_fim != null);
+  if (atv.length) return atv.reduce((s,a) => s + a.vol * fracS(d+1, a.bl_ini, a.bl_fim), 0) / atv.reduce((s,a) => s + a.vol, 0);
+  const R = window.RESUMO_DRAGAGEM || {}, B = periodoBaseline(); if (!B) return null;
+  if (R.baseline_pct?.length && R.baseline_ini === B.ini) { const i = d - B.ini; return i < 0 ? 0 : i >= R.baseline_pct.length ? 1 : R.baseline_pct[Math.floor(i)]; }
+  return Math.min(1, Math.max(0, (d + 1 - B.ini) / B.dias));
+}
 const JANELA_RITMO = 14;
 
 function curvasAtividades(ids, ex, corte){
@@ -504,7 +516,7 @@ function curvasAtividades(ids, ex, corte){
   const vTot = atv.reduce((s,a)=>s+(a.vol||0),0);
   const extra = ids.includes("sem") ? ["sem"] : [];
   const exT = lim => [...atv.map(a=>a.id), ...extra].reduce((s,id)=>s+exAte(id, lim), 0);
-  const bl = t => atv.reduce((s,a)=>s + (a.vol||0) * fracLin(t+1, a.bl_ini, a.bl_fim), 0);
+  const bl = t => atv.reduce((s,a)=>s + (a.vol||0) * fracS(t+1, a.bl_ini, a.bl_fim), 0);
   const p6 = t => t + 1 <= DS + 1 ? exT(t+1) : atv.reduce((s,a) => { const e = exAte(a.id, DS+1), r = Math.max(0, (a.vol||0) - e);
       return s + e + r * fracLin(t+1, Math.max(DS+1, a.ini ?? DS+1), Math.max(a.fim ?? DS, DS)); }, 0) + extra.reduce((s,id)=>s+exAte(id, DS+1),0);
   const E = exT(corte), ritmo = (E - exT(corte - JANELA_RITMO)) / JANELA_RITMO;
@@ -653,7 +665,7 @@ function renderCronograma(){
 }</td></tr></tbody></table>`;
   $("#cronNota").innerHTML = `Apropriação automática pelo quadrante de cada ciclo (volume ${S.vol==="aj"?"ajustado pela batimetria":"nominal"}, rateado entre os quadrantes do ciclo; filtros de bacia/batelão/cota não se aplicam aqui). `
     + `Cota -14 dividida pelas colunas a partir da laje estaqueada: Fase 01 = I, H, G · Fase 02 = F, E, D · Fase 03 = C, B, A. Cota -13 fica no extremo norte, fora da malha da topografia. `
-    + `Volumes previstos e pesos: ${CR.memoria || "memória de avanço"} e ${CR.fonte}. Baseline e P6 distribuídos linearmente entre início e fim de cada atividade.`
+    + `Volumes previstos e pesos: ${CR.memoria || "memória de avanço"} e ${CR.fonte}. Baseline distribuída em curva em S dentro de cada atividade (como o P6); tendência P6 linear entre a data de status e o fim de cada atividade.`
     + (semZona > 1 ? ` ${fN(semZona,2)
 } m³ de ciclos sem quadrante identificado ficam fora das atividades.` : "");
 }
@@ -678,7 +690,7 @@ function renderFases(){
   }
   G.vis.forEach(q => { const z = zonaDe(q); if (z) nCel.set(z, (nCel.get(z) || 0) + 1); });
   const ex = execPorAtividade();
-  const pBL = a => fracLin(lim, a.bl_ini, a.bl_fim), pRe = a => a.vol ? somaAte(ex.get(a.id), lim) / a.vol : 0;
+  const pBL = a => fracS(lim, a.bl_ini, a.bl_fim), pRe = a => a.vol ? somaAte(ex.get(a.id), lim) / a.vol : 0;
   const cores = seqCores(), nC = cores.length, cor = p => cores[Math.min(nC - 1, Math.floor(Math.min(1, p) * nC * .9999))];
   const [x0, y0, x1, y1] = G.box;
   const svg = (modo, id) => {

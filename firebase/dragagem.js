@@ -107,12 +107,19 @@ export function cronogramaDeDocs(info, docs) {
     atividades: docs.map(({ _id, ordem, ...a }) => { const x = { ...a }; DATAS_CR.forEach((k) => (x[k] = isoSerial(a[k]))); return x; }),
   };
 }
-/** volume previsto e período da dragagem na baseline (o que a página de leitura precisa) */
+/** Distribuição do volume dentro de cada atividade na baseline: curva em S (como o P6 distribui as unidades —
+    conferido com a curva LB do P6 em 29/11/2026). x = fração da duração (0..1) → fração do volume. Igual em painel/app.js. */
+export const curvaS = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * x * (10 - 15 * x + 6 * x * x); };
+/** volume previsto, período da dragagem na baseline e a curva LB acumulada por dia (o que a página de leitura precisa;
+    a curva é só o total, sem as atividades — o cronograma continua restrito) */
 export function resumoDoCronograma(cr, emSerial = false) {
   const at = (cr?.atividades || []).filter((a) => a.tipo === "dragagem");
   const bl = at.filter((a) => a.bl_ini != null && a.bl_fim != null);
   const ini = bl.length ? Math.min(...bl.map((a) => a.bl_ini)) : null, fim = bl.length ? Math.max(...bl.map((a) => a.bl_fim)) : null;
-  const r = { volume_previsto: at.reduce((s, a) => s + (a.vol || 0), 0) || null, baseline_ini: ini, baseline_fim: fim };
+  const tot = bl.reduce((s, a) => s + (a.vol || 0), 0), pct = [];
+  if (tot > 0) for (let d = ini; d <= fim; d++)               // fração acumulada no FIM do dia d
+    pct.push(Math.round(bl.reduce((s, a) => s + (a.vol || 0) * curvaS((d + 1 - a.bl_ini) / Math.max(1, a.bl_fim + 1 - a.bl_ini)), 0) / tot * 1e5) / 1e5);
+  const r = { volume_previsto: at.reduce((s, a) => s + (a.vol || 0), 0) || null, baseline_ini: ini, baseline_fim: fim, baseline_pct: pct.length ? pct : null };
   return emSerial ? r : { ...r, baseline_ini: serialIso(ini), baseline_fim: serialIso(fim) };
 }
 
@@ -172,7 +179,8 @@ export function aplicarNoPainel(d, completo) {
   const p = d.principal;
   window.DRAGAGEM_PADRAO = { linhas: linhasDeCiclos(d.ciclos, p.config || {}), meta: metaDeCiclos(d.ciclos, p, d.afericao) };
   const r = p.resumo || {};
-  window.RESUMO_DRAGAGEM = { volume_previsto: r.volume_previsto || null, baseline_ini: isoSerial(r.baseline_ini), baseline_fim: isoSerial(r.baseline_fim) };
+  window.RESUMO_DRAGAGEM = { volume_previsto: r.volume_previsto || null, baseline_ini: isoSerial(r.baseline_ini), baseline_fim: isoSerial(r.baseline_fim),
+    baseline_pct: Array.isArray(r.baseline_pct) ? r.baseline_pct : null };
   if (completo && d.atividades.length) window.CRONOGRAMA = cronogramaDeDocs(p.cronograma, d.atividades);
   // batimetrias cadastradas (fator de ajuste por período); sem a lista, o painel usa o resultado único do legado
   window.BATIMETRIAS = Array.isArray(p.batimetrias)
