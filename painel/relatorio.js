@@ -19,6 +19,7 @@
       <b>Modo relatório</b>
       <label>Produção <select id="relPer"><option value="7">Últimos 7 dias</option><option value="sem">Semana atual</option><option value="semAnt">Semana anterior</option><option value="mes">Mês atual</option><option value="mesAnt">Mês anterior</option><option value="tudo">Desde o início</option><option value="pers">Personalizado</option></select></label>
       <label>de <input type="date" id="relDe"></label><label>até <input type="date" id="relAte"></label>
+      <label id="relVerL" hidden>Versão <select id="relVer"><option value="cron">Com cronograma</option><option value="geral">Geral (sem cronograma)</option></select></label>
       <label>Mapa <select id="relMapa"><option value="acu">Acumulado</option><option value="per">Só o período</option></select></label>
       <span class="esp"></span>
       <button class="btn" id="relPng">Baixar imagem (PNG)</button>
@@ -27,7 +28,9 @@
     </div>
     <div class="rel-palco" id="relPalco"><div class="rel-folha" id="relFolha"></div></div>
   </div>`);
-  const REL = { per: "7", de: null, ate: null, mapa: "acu" };
+  const REL = { per: "7", de: null, ate: null, mapa: "acu", ver: "cron" };
+  // versão com cronograma só para quem vê o cronograma (sem CR, a geral é a única)
+  const comCron = () => !!(CR && ATV().length) && REL.ver === "cron";
 
   /* ---------- datas ---------- */
   const hojeS = () => { const d = new Date(); return d2s(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
@@ -58,7 +61,7 @@
     const acu = todos.reduce((s, c) => s + (c.volAj ?? 0), 0), pct = acu / VOLUME_PROJETO, resta = Math.max(0, VOLUME_PROJETO - acu);
     const R = { corte, acu, pct, resta, nTodos: todos.length };
     // previsto na data: com cronograma, a soma das atividades (mesma curva da aba Cronograma); sem, baseline linear (Painel)
-    if (CR && ATV().length) {
+    if (comCron()) {
       const ex = execAtiv(corte), ids = [...ATV().map((a) => a.id), "sem"], cv = curvasAtividades(ids, ex, corte);
       R.bl = cv.bl(ate) / cv.vTot; R.p6 = cv.p6(ate) / cv.vTot; R.prevFonte = "cronograma";
       R.ativ = ATV().filter((a) => a.vol > 0).map((a) => {
@@ -145,6 +148,7 @@
   function render() {
     if ($("#rel").hidden || !S.dados) return;
     const [de, ate] = periodo(), R = calcular(de, ate);
+    $("#relVerL").hidden = !(CR && ATV().length); $("#relVer").value = REL.ver;
     const nomePer = { "7": "Últimos 7 dias", sem: "Semana atual", semAnt: "Semana anterior", mes: "Mês atual", mesAnt: "Mês anterior", tudo: "Desde o início", pers: "Produção no período" }[REL.per];
     const temP6 = R.p6 != null, DS = CR?.data_status;
     const mapa = svgMapa(R, de, 968, 470);
@@ -224,6 +228,7 @@
   $("#relFechar").onclick = fechar;
   $("#relImprimir").onclick = () => window.print();
   $("#relPer").onchange = (e) => { REL.per = e.target.value; render(); };
+  $("#relVer").onchange = (e) => { REL.ver = e.target.value; render(); };
   $("#relMapa").onchange = (e) => { REL.mapa = e.target.value; render(); };
   ["#relDe", "#relAte"].forEach((s) => $(s).addEventListener("change", () => {
     if (!$("#relDe").value || !$("#relAte").value) return;
