@@ -54,6 +54,16 @@ Nenhum e-mail fica escrito no código nem nas regras: administradores são só o
 `acessos/{e-mail}` pelo console). Quem é cadastrado na aba Acessos só precisa clicar em **Entrar** com
 a conta Google daquele e-mail — sem senha e sem e-mail de confirmação.
 
+Quem entra grava o próprio registro em `usuarios/{e-mail}` (nome, foto, último acesso; no máximo uma
+vez por hora) — é assim que a aba Acessos lista **todos** os e-mails que já entraram, inclusive os sem
+acesso. Clicando no próprio nome, a pessoa pode **pedir acesso** (`solicitacoes/{e-mail}`, sempre
+"pendente"); o administrador vê os pedidos ao vivo na aba Acessos (com contador na aba) e aceita —
+gravando `acessos/{e-mail}` na mesma operação — ou recusa, com resposta opcional que a pessoa vê.
+
+**Modo relatório** (botão Relatório, ou `index.html#relatorio`): folha 16:9 para prints e
+apresentações (PNG ou PDF), aberta a todos. Quem vê o cronograma recebe o avanço por atividade;
+o público, por bacia e batelão. Código em `painel/relatorio.js`.
+
 O login usa o botão do Google Identity Services (`accounts.google.com/gsi/client`) e entrega o token
 ao Firebase (`signInWithCredential`), sem passar por `otws-csd.firebaseapp.com` (bloqueado na rede da
 empresa). Cliente OAuth: "Web client (auto created by Google Service)", id em `firebase/conta.js`.

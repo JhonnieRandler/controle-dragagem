@@ -61,6 +61,7 @@ async function iniciar() {
 
   document.getElementById("app").innerHTML = await corpoP;
   await script(comV("painel/app.js"));
+  await script(comV("painel/relatorio.js"));
   if (edicao) await script(comV("painel/importar.js"));
   if (doFirebase) vigia.ativar((nd) => {     // alguém publicou: todos recebem sem recarregar a página
     if (!nd.principal || !nd.ciclos.length) return;
