@@ -87,6 +87,7 @@
       tCarga: media(comVol.map((c) => c.h.carga)), tTot: media(comVol.map((c) => c.h.total)),
       porCiclo: todos.length ? acu / todos.length : 0 });
     R.prev = R.ritmo > 0 ? fim + R.resta / R.ritmo : null;
+    R.fimBL = B?.fim ?? null;                                     // término da dragagem na baseline
     R.cicRest = R.porCiclo > 0 ? Math.ceil(R.resta / R.porCiclo) : null;
     return R;
   }
@@ -191,7 +192,7 @@
                 ${temP6 ? `<div><span>Tendência</span><b>${pc(R.p6, 2)}</b>${desvio(R.pct, R.p6)}</div>` : ""}
                 <div><span>Baseline</span><b>${pc(R.bl, 2)}</b>${desvio(R.pct, R.bl)}</div></div></div>
             ${barra(R.pct, R.bl, temP6 ? R.p6 : null, true)}
-            <div class="rf-hero-r"><div class="rf-cont"><b>${fN(R.acu)}</b> de ${fN(VOLUME_PROJETO)} m³ dragados · faltam <b>${fN(R.resta)}</b> m³</div>
+            <div class="rf-hero-r"><div class="rf-cont"><div><b>${fN(R.acu)}</b> de ${fN(VOLUME_PROJETO)} m³ dragados</div><div><b>${fN(R.resta)}</b> m³ restantes</div></div>
               <div class="rf-mk"><span><i class="g"></i>Realizado</span>${temP6 ? `<span><i class="t"></i>Tendência</span>` : ""}<span><i class="b"></i>Baseline</span></div></div>
           </div>
           <div class="rf-card"><h3>${esc(nomePer)} <small>${fData(de)} a ${fData(ate)}</small></h3>
@@ -202,7 +203,7 @@
             <div class="rf-graf">${svgBarras(R, de, ate, 472, 104)}</div>
           </div>
           <div class="rf-card"><h3>Ritmo e previsão</h3>
-            <div class="rf-kpis mini q4"><div><b>${R.prev ? fData(R.prev) : "—"}</b><span>término no ritmo do período</span></div>
+            <div class="rf-kpis mini q4"><div><b>${R.prev ? fData(R.prev) : "—"}</b><span>tendência de término${R.fimBL ? `<br>baseline: ${fData(R.fimBL)}` : ""}</span></div>
               <div><b>${R.cicRest != null ? "~" + fN(R.cicRest) : "—"}</b><span>ciclos restantes</span></div>
               <div><b>${fHr(R.tTot)}</b><span>ciclo completo médio</span></div>
               <div><b>${fHr(R.tCarga)}</b><span>carregamento médio</span></div></div>
