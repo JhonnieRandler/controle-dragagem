@@ -411,8 +411,9 @@ function renderCharts(cs){
     {label:"Real", data:real, borderColor:css("--s-ts12"), backgroundColor:css("--s-ts12"), borderWidth:2.5, pointRadius:0, tension:0, order:2},
     {label:"Período selecionado", data:noPer, borderColor:css("--s-ts12"), backgroundColor:css("--s-ts12")+"33", fill:"origin", borderWidth:0, pointRadius:0, order:4},
   ];
-  if (B) ds.push({label:"Previsto (baseline)", data:kA.map(k => blAte(fimBalde(k))), borderColor:css("--muted"), borderDash:[6,4], borderWidth:1.8, pointRadius:0, order:3});
-  if (fimT) ds.push({label:"Tendência", data:kA.map((k,i) => i < iA ? null : i === iA ? vA : Math.min(alvo, vA + ritmoT * (fimBalde(k) - dA))),   // parte do ponto atual
+  // linhas só no intervalo com dados: baseline do dia anterior ao início até o término; tendência até o término dela
+  if (B) ds.push({label:"Previsto (baseline)", data:kA.map(k => fimBalde(k) < B.ini - 1 || k > B.fim ? null : blAte(fimBalde(k))), borderColor:css("--muted"), borderDash:[6,4], borderWidth:1.8, pointRadius:0, order:3});
+  if (fimT) ds.push({label:"Tendência", data:kA.map((k,i) => i < iA || (i > 0 && fimBalde(kA[i-1]) >= fimT) ? null : i === iA ? vA : Math.min(alvo, vA + ritmoT * (fimBalde(k) - dA))),   // parte do ponto atual
     borderColor:css("--s-ts13"), borderDash:[2,3], borderWidth:2.2, pointRadius:0, order:1});
   const lgA = [`<span><i style="background:var(--s-ts12)"></i>Real</span>`];
   if (B) lgA.push(`<span><i class="tr" style="border-color:var(--muted)"></i>Previsto (baseline) · término ${fData(B.fim)}</span>`);
@@ -567,11 +568,15 @@ function renderCronograma(){
   const d1 = Math.min(d0 + 420, Math.max(S.max, ...cv.atv.flatMap(a=>[a.bl_fim, a.fim]).filter(v=>v!=null), cv.fimProj ? Math.ceil(cv.fimProj) : 0) + 3);
   const dias = []; for (let d = d0; d <= d1; d++) dias.push(d);
   const exS = dias.map(d => d + 1 <= corte ? cv.exT(d+1) : null);
-  const prS = dias.map(d => cv.ritmo > 0 && d + 1 >= corte ? Math.min(cv.vTot, cv.E + cv.ritmo * (d + 1 - corte)) : null);
+  const prS = dias.map(d => cv.ritmo > 0 && d + 1 >= corte && d <= cv.fimProj ? Math.min(cv.vTot, cv.E + cv.ritmo * (d + 1 - corte)) : null);
+  // baseline e P6 só no intervalo com dados (do dia anterior ao início até o término), sem os trechos parados em 0 ou no total
+  const blIni = Math.min(...cv.atv.map(a => a.bl_ini).filter(v => v != null)), blFim = Math.max(...cv.atv.map(a => a.bl_fim).filter(v => v != null));
+  const p6Fim = Math.max(DS, ...cv.atv.map(a => a.fim).filter(v => v != null));
+  const blS = dias.map(d => d < blIni - 1 || d > blFim ? null : cv.bl(d)), p6S = dias.map(d => d < DS || d > p6Fim ? null : cv.p6(d));
   const ds = [
     {label:"Executado (planilha)", data:exS, borderColor:css("--s-ts12"), backgroundColor:css("--s-ts12"), borderWidth:2.5, pointRadius:0},
-    {label:"Baseline", data:dias.map(cv.bl), borderColor:css("--muted"), borderDash:[6,4], borderWidth:1.5, pointRadius:0},
-    {label:`Cronograma atual (P6, status ${fDataC(DS)})`, data:dias.map(cv.p6), borderColor:css("--s-ts13"), borderDash:[2,3], borderWidth:2, pointRadius:0},
+    {label:"Baseline", data:blS, borderColor:css("--muted"), borderDash:[6,4], borderWidth:1.5, pointRadius:0},
+    {label:`Cronograma atual (P6, status ${fDataC(DS)})`, data:p6S, borderColor:css("--s-ts13"), borderDash:[2,3], borderWidth:2, pointRadius:0},
     {label:`Projeção no ritmo dos últimos ${JANELA_RITMO} dias`, data:prS, borderColor:css("--s-ts12"), borderDash:[6,4], borderWidth:1.5, pointRadius:0},
     {label:`Previsto (${fN(cv.vTot,2)
 } m³)`, data:dias.map(()=>cv.vTot), borderColor:css("--target"), borderWidth:1, pointRadius:0},
