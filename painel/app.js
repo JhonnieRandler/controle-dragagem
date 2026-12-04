@@ -502,9 +502,30 @@ function execPorAtividade(){              // id -> Map(dia -> m³); volume do ci
 }
 const somaAte = (mapa, lim) => { let s = 0; if (mapa) for (const [d,v] of mapa) if (d < lim) s += v; return s; };
 const fracLin = (x, a, b) => a == null || b == null ? 0 : Math.max(0, Math.min(1, (x - a) / Math.max(1, b + 1 - a)));
-/* baseline dentro de cada atividade: curva em S, como o P6 distribui as unidades (conferido com a curva LB do P6 em
-   29/11/2026: 39,05% aqui × 38,97% lá; a distribuição linear dava 44%). Igual a curvaS em firebase/dragagem.js. */
-const fracS = (x, a, b) => { const t = fracLin(x, a, b); return t * t * t * (10 - 15 * t + 6 * t * t); };
+/* Baseline dentro de cada atividade: curva em sino (S acumulado) distribuída pelos DIAS DE TRABALHO do calendário do
+   recurso de avanço do P6 (seg–sex menos as folgas; controles/dragagem.calendario_avanco). Ajustada à curva LB do P6
+   (04/12/2026): erro ≤ 0,4 p.p. nos pontos de 07/11 a 31/12; a distribuição linear errava até 8 p.p.
+   Sem calendário publicado, usa dias corridos. */
+const SIGMA_BL = 0.18;
+const erf = x => { const s = Math.sign(x); x = Math.abs(x); const t = 1 / (1 + 0.3275911 * x);
+  return s * (1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x)); };
+const sino = (() => { const g = z => 0.5 * (1 + erf((z - 0.5) / (SIGMA_BL * Math.SQRT2))), g0 = g(0), g1 = g(1);
+  return t => t <= 0 ? 0 : t >= 1 ? 1 : (g(t) - g0) / (g1 - g0); })();
+let CAL_UT = null;   // dias úteis acumulados: {base, acc[]} (acc[i] = dias úteis em [base, base+i))
+function uteisAntes(x){                                      // nº de dias úteis de base até x (exclusivo)
+  const cal = window.CALENDARIO_AVANCO;
+  if (!cal) return x;
+  if (!CAL_UT || CAL_UT.cal !== cal) {
+    const base = d2s(2026,1,1), n = 365 * 3, fol = new Set(cal.folgas), ut = new Set(cal.uteis), acc = [0];
+    for (let i = 0; i < n; i++) acc.push(acc[i] + (ut.has(s2d(base + i).getUTCDay()) && !fol.has(base + i) ? 1 : 0));
+    CAL_UT = {cal, base, acc};
+  }
+  const i = Math.floor(x) - CAL_UT.base;
+  return i <= 0 ? i : i < CAL_UT.acc.length ? CAL_UT.acc[i] : CAL_UT.acc.at(-1) + (i - CAL_UT.acc.length + 1);
+}
+const fracS = (x, a, b) => { if (a == null || b == null) return 0;
+  const n = uteisAntes(b + 1) - uteisAntes(a); if (n <= 0) return sino(fracLin(x, a, b));
+  return sino(Math.max(0, Math.min(1, (uteisAntes(x) - uteisAntes(a)) / n))); };
 /* fração do projeto prevista na baseline no FIM do dia d: pelas atividades (quem vê o cronograma), pela curva
    publicada no resumo (público) ou, sem nada disso, linear no período da baseline */
 function blFrac(d){

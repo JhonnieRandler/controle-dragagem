@@ -23,6 +23,8 @@ controles/
   │                                 cronograma {fonte, memoria, data_status, publicado_em},
   │                                 resumo {volume_previsto, baseline_ini, baseline_fim,
   │                                   baseline_atividades [{bacia, bl_ini, bl_fim, vol}]}  ← público (curva prevista)
+  │                                 calendario_avanco {uteis [1..5], folgas ["AAAA-MM-DD"], fonte}
+  │                                   ← calendário do recurso de avanço no P6; só para a curva prevista (sem tela)
   │                                 batimetrias [{data, volume, tipo: acumulado|periodo, obs}]
   │                                   → fator de ajuste por período (calculado no painel)
   ├─ ciclos/0001 … 0090          ← um doc por ciclo: bacia, quadrantes, cota, batelao,
@@ -79,7 +81,8 @@ RDO e gravam só aquele documento (`fonte: "manual"`, `editado_em`). Ao publicar
 ciclos `manual` são mantidos (a edição no painel prevalece). Cada publicação registra `por` (e-mail).
 
 O resumo público leva, de cada atividade de dragagem, só bacia, datas da baseline e volume (liberado em
-04/12/2026), para o Painel calcular o previsto em curva em S como o P6. Nomes, tendência, pesos, a aba
+04/12/2026), para o Painel calcular o previsto como o P6: curva em sino distribuída pelos dias de trabalho de
+`calendario_avanco` (seg–sex menos as folgas). Novos feriados: acrescente em `folgas` pelo console. Nomes, tendência, pesos, a aba
 Cronograma e seus gráficos continuam restritos. Ele é regravado a cada publicação do cronograma.
 
 **Não publique `cronograma_dragagem.js` junto com o site**: arquivo estático é público e o
