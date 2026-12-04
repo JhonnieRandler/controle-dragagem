@@ -61,7 +61,7 @@
     const corte = ate + 1, todos = S.dados.ciclos.filter((c) => c.vol != null && dia(c) != null && dia(c) < corte);
     const acu = todos.reduce((s, c) => s + (c.volAj ?? 0), 0), pct = acu / VOLUME_PROJETO, resta = Math.max(0, VOLUME_PROJETO - acu);
     const R = { corte, acu, pct, resta, nTodos: todos.length };
-    // previsto na data: com cronograma, a soma das atividades (mesma curva da aba Cronograma); sem, baseline linear (Painel)
+    // previsto na data: com cronograma, a soma das atividades (mesma curva da aba Cronograma); sem, a curva da baseline publicada no resumo (Painel)
     if (comCron()) {
       const ex = execAtiv(corte), ids = [...ATV().map((a) => a.id), "sem"], cv = curvasAtividades(ids, ex, corte);
       R.bl = cv.bl(ate) / cv.vTot; R.p6 = cv.p6(ate) / cv.vTot; R.prevFonte = "cronograma";
@@ -72,7 +72,7 @@
       R.sem = somaAte(ex.get("sem"), corte);
     } else {
       const B = periodoBaseline();
-      R.bl = B ? Math.min(1, Math.max(0, (corte - B.ini) / B.dias)) : null; R.prevFonte = "linear";
+      R.bl = B ? blFrac(ate) : null; R.prevFonte = "baseline";
     }
     // período
     const cs = S.dados.ciclos.filter((c) => { const r = dia(c); return r != null && r >= de && r < corte; });
@@ -212,7 +212,7 @@
         </div>
       </div>
       <div class="rf-rod">Produção contada no dia do despejo de cada batelão. Volumes corrigidos pelas batimetrias (depois da última, estimados).
-        Previsto: ${R.prevFonte === "cronograma" ? `tendência = cronograma atualizado (status ${fData(DS)}); baseline = planejamento original` : "baseline linear da dragagem"} · ${fN(VOLUME_PROJETO)} m³ previstos.
+        Previsto: ${R.prevFonte === "cronograma" ? `tendência = cronograma atualizado (status ${fData(DS)}); baseline = planejamento original` : "baseline do cronograma (curva em S por atividade, como o P6)"} · ${fN(VOLUME_PROJETO)} m³ previstos.
         Gerado em ${new Date().toLocaleDateString("pt-BR")} às ${new Date().toTimeString().slice(0, 5)}.</div>`;
     // as duas colunas terminam na mesma linha: o cartão do mapa cresce até o fim da coluna da direita
     const esq = $("#relFolha .rf-esq"), dir = $("#relFolha .rf-dir");
