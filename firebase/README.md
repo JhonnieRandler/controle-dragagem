@@ -21,7 +21,8 @@ controles/
   │                                 config {batimetria, acumulado, fator, rótulos},
   │                                 ciclos {total, aferidos_ate, fontes, gerado_em, publicado_em},
   │                                 cronograma {fonte, memoria, data_status, publicado_em},
-  │                                 resumo {volume_previsto, baseline_ini, baseline_fim}
+  │                                 resumo {volume_previsto, baseline_ini, baseline_fim,
+  │                                   baseline_atividades [{bacia, bl_ini, bl_fim, vol}]}  ← público (curva prevista)
   │                                 batimetrias [{data, volume, tipo: acumulado|periodo, obs}]
   │                                   → fator de ajuste por período (calculado no painel)
   ├─ ciclos/0001 … 0090          ← um doc por ciclo: bacia, quadrantes, cota, batelao,
@@ -76,6 +77,10 @@ redireciona para o `index.html`.
 Na aba Ciclos e aferição, **+ Novo ciclo** e o ✎ de cada linha lançam/corrigem um ciclo a partir do
 RDO e gravam só aquele documento (`fonte: "manual"`, `editado_em`). Ao publicar as planilhas, os
 ciclos `manual` são mantidos (a edição no painel prevalece). Cada publicação registra `por` (e-mail).
+
+O resumo público leva, de cada atividade de dragagem, só bacia, datas da baseline e volume (liberado em
+04/12/2026), para o Painel calcular o previsto em curva em S como o P6. Nomes, tendência, pesos, a aba
+Cronograma e seus gráficos continuam restritos. Ele é regravado a cada publicação do cronograma.
 
 **Não publique `cronograma_dragagem.js` junto com o site**: arquivo estático é público e o
 cronograma é restrito. (`dados_dragagem.js` só tem o que o Painel já mostra.)

@@ -267,7 +267,7 @@ function media(a){ a = a.filter(v => v != null && !isNaN(v)); return a.length ? 
 
 /* período da dragagem na baseline (cronograma completo na edição; resumo do Firebase na leitura) */
 function periodoBaseline(){
-  const atv = ATV().filter(a => a.bl_ini != null && a.bl_fim != null), R = window.RESUMO_DRAGAGEM || {};
+  const atv = ATV_BL(), R = window.RESUMO_DRAGAGEM || {};
   const ini = atv.length ? Math.min(...atv.map(a => a.bl_ini)) : R.baseline_ini, fim = atv.length ? Math.max(...atv.map(a => a.bl_fim)) : R.baseline_fim;
   return ini == null || fim == null ? null : { ini, fim, dias: fim - ini + 1 };
 }
@@ -387,8 +387,7 @@ function renderCharts(cs){
   // cronograma), sem tendência; o ciclo conta pela fração dos seus quadrantes na bacia. Filtro de batelão ou cota: só o real.
   const volB = volF;
   const todos = S.dados.ciclos.filter(c => passaDim(c) && c.vol != null && refData(c) != null).sort((a,b)=>refData(a)-refData(b));
-  const baciaAtv = a => /bacia norte/i.test(a.nome || "") ? "NORTE" : /bacia sul/i.test(a.nome || "") ? "SUL" : a.bloco === "norte" ? "NORTE" : a.bloco ? "SUL" : null;
-  const atvBL = ATV().filter(a => a.vol > 0 && a.bl_ini != null && a.bl_fim != null && (!S.bacia || baciaAtv(a) === S.bacia));
+  const atvBL = ATV_BL().filter(a => !S.bacia || a.bacia === S.bacia);
   const comPrev = !S.bat && !S.cota && (!S.bacia || atvBL.length > 0);
   const Bg = periodoBaseline();
   const B = !comPrev ? null : atvBL.length ? {ini: Math.min(...atvBL.map(a=>a.bl_ini)), fim: Math.max(...atvBL.map(a=>a.bl_fim))} : Bg;
@@ -421,7 +420,7 @@ function renderCharts(cs){
   $("#lgAcu").innerHTML = lgA.join("");
   const nomeB = S.bacia ? "bacia " + S.bacia[0] + S.bacia.slice(1).toLowerCase() : "";
   $("#subAcu").textContent = `${unid} acumulados desde ${fData(S.min)}, por ${S.grupo === "mes" ? "mês" : S.grupo}` + (
-    !comPrev ? (S.bacia && !S.bat && !S.cota ? ` · ${nomeB}: previsto por bacia só para quem vê o cronograma` : " · filtro de batelão/cota: sem previsto e tendência")
+    !comPrev ? (S.bacia && !S.bat && !S.cota ? ` · ${nomeB}: sem datas da baseline publicadas` : " · filtro de batelão/cota: sem previsto e tendência")
     : S.bacia ? ` · ${nomeB}: ${fN(alvo)} m³ previstos pela baseline (atividades do cronograma da bacia; volume real pelos quadrantes de cada ciclo)`
     : ` · total previsto ${fN(VOLUME_PROJETO)} m³ (${FONTE_PREVISTO})`);
   desenhar("cAcu", {type:"line", data:{labels:kA.map(k => S.grupo === "dia" ? fDataC(k) : rotulo(k)), datasets:ds},
@@ -484,6 +483,13 @@ function zonaDe(q){                       // quadrante -> Activity ID (critério
   return ZONA_DE.get(q) || null;
 }
 const ATV = () => CR ? CR.atividades.filter(a => a.tipo === "dragagem") : [];
+/* atividades da baseline só com o necessário para a curva prevista {bacia, bl_ini, bl_fim, vol}: do cronograma (quem
+   tem acesso) ou do resumo público (datas e volumes liberados pelo usuário em 04/12/2026; o resto do cronograma é restrito) */
+const baciaAtv = a => /bacia norte/i.test(a.nome || "") ? "NORTE" : /bacia sul/i.test(a.nome || "") ? "SUL" : a.bloco === "norte" ? "NORTE" : a.bloco ? "SUL" : null;
+function ATV_BL(){
+  const l = CR ? ATV().map(a => ({bacia: baciaAtv(a), bl_ini: a.bl_ini, bl_fim: a.bl_fim, vol: a.vol})) : (window.RESUMO_DRAGAGEM?.baseline_atividades || []);
+  return l.filter(a => a.vol > 0 && a.bl_ini != null && a.bl_fim != null);
+}
 const atvPorId = id => CR?.atividades.find(a => a.id === id);
 function execPorAtividade(){              // id -> Map(dia -> m³); volume do ciclo rateado entre os quadrantes
   const m = new Map(), add = (id, d, v) => { if (!m.has(id)) m.set(id, new Map()); const x = m.get(id); x.set(d, (x.get(d)||0) + v); };
@@ -502,10 +508,9 @@ const fracS = (x, a, b) => { const t = fracLin(x, a, b); return t * t * t * (10 
 /* fração do projeto prevista na baseline no FIM do dia d: pelas atividades (quem vê o cronograma), pela curva
    publicada no resumo (público) ou, sem nada disso, linear no período da baseline */
 function blFrac(d){
-  const atv = ATV().filter(a => a.vol > 0 && a.bl_ini != null && a.bl_fim != null);
+  const atv = ATV_BL();
   if (atv.length) return atv.reduce((s,a) => s + a.vol * fracS(d+1, a.bl_ini, a.bl_fim), 0) / atv.reduce((s,a) => s + a.vol, 0);
-  const R = window.RESUMO_DRAGAGEM || {}, B = periodoBaseline(); if (!B) return null;
-  if (R.baseline_pct?.length && R.baseline_ini === B.ini) { const i = d - B.ini; return i < 0 ? 0 : i >= R.baseline_pct.length ? 1 : R.baseline_pct[Math.floor(i)]; }
+  const B = periodoBaseline(); if (!B) return null;
   return Math.min(1, Math.max(0, (d + 1 - B.ini) / B.dias));
 }
 const JANELA_RITMO = 14;
