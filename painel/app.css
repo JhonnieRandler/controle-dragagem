@@ -340,6 +340,7 @@ tr.semAcesso td{color:var(--muted)}
 .rf-vazio{color:#8a96a3;padding:20px;text-align:center}
 /* modo relatório — dragagem */
 body.relAberto{overflow:hidden}
+.rel-bar label[hidden]{display:none}
 .rel-bar input,.rel-bar select{font:inherit;font-size:13px;padding:4px 6px;border-radius:5px;border:1px solid #4a5563;background:#fff;color:#1d2733;color-scheme:light}
 .rf-seg-n small{font-weight:400;color:#6b7684;font-size:12px;margin-left:4px}.rf-seg-v small{font-size:15px;color:#5a6676;font-weight:600}
 .rf-leg i.ln{width:16px;height:0;border-radius:0;border-top:2px solid #f47230}
