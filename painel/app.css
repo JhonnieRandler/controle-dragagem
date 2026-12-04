@@ -367,3 +367,6 @@ body.relAberto{overflow:hidden}
   .rel-folha{position:static;transform:none !important;box-shadow:none}
   .rel-folha,.rel-folha *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
+/* modo relatório: valores dos cartões centralizados */
+.rf-kpis>div,.rf-bats div,.rf-seg{text-align:center;align-items:center;justify-content:center}
+.rf-seg-p{align-items:center}
