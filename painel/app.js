@@ -1220,13 +1220,14 @@ const TELAS = {painel:"#telaPainel", cronograma:"#telaCron", dados:"#telaDados",
 function abrirTela(t){
   if (!VER_CRON) return;                    // leitura: só o Painel
   if (t === "cron") t = "cronograma";
+  const rel = t === "relatorio";                       // #relatorio: folha do modo relatório (painel/relatorio.js) sobre o Painel
   if (!TELAS[t] || !$(TELAS[t])) t = "painel";          // aba que o usuário não tem: volta ao Painel
   $("#abas").querySelectorAll("button").forEach(b => b.classList.toggle("on", (b.dataset.t === "cron" ? "cronograma" : b.dataset.t) === t));
   Object.entries(TELAS).forEach(([k, sel]) => { const el = $(sel); if (el) el.hidden = k !== t; });
   const ab = $("#abas"), on = ab.querySelector(".on");          // aba escolhida visível quando as abas rolam
   const ro = on?.getBoundingClientRect(), ra = ab.getBoundingClientRect();
   if (ro && (ro.left < ra.left || ro.right > ra.right)) ab.scrollBy({left: ro.left - ra.left - (ra.width - ro.width) / 2, behavior: "smooth"});
-  if (location.hash.slice(1) !== (t === "painel" ? "" : t)) history.replaceState(null, "", t === "painel" ? location.pathname : "#" + t);
+  if (!rel && location.hash.slice(1) !== (t === "painel" ? "" : t)) history.replaceState(null, "", t === "painel" ? location.pathname : "#" + t);
   if (t === "cronograma" && S.dados) { renderCronograma(); renderFases(); }   // gráficos desenhados com a aba visível
 }
 if (VER_CRON) $("#abas").querySelectorAll("button").forEach(b => b.onclick = () => { abrirTela(b.dataset.t); window.scrollTo({top:0}); });

@@ -7,6 +7,7 @@ rules_version = '2';
 //   papel "cronograma" ......... + lê o cronograma
 //   papel "editor" ............. + lê tudo e grava (ciclos, batimetrias, cronograma, aferição, histórico)
 //   papel "admin" .............. + gerencia a lista de acessos (coleção acessos)
+//   quem entrou ............... grava o próprio registro (usuarios) e pode pedir acesso (solicitacoes)
 // O papel fica em acessos/{e-mail em minúsculas}.papel. Nenhum e-mail fica escrito aqui: os
 // administradores são só os da coleção acessos. Ninguém consegue tirar o próprio acesso de admin, então
 // a lista não fica sem administrador por engano; se um dia ficar, edite acessos/{e-mail} pelo console.
@@ -46,6 +47,45 @@ service cloud.firestore {
         && (request.resource.data.nome == null
             || (request.resource.data.nome is string && request.resource.data.nome.size() <= 80));
       allow delete: if ehAdmin() && email != meuEmail();
+    }
+
+    // ---------- quem já entrou (cada um grava o próprio registro ao abrir o painel) ----------
+    match /usuarios/{email} {
+      allow get: if (logado() && email == meuEmail()) || ehAdmin();
+      allow list: if ehAdmin();
+      allow create, update: if logado() && email == meuEmail()
+        && request.resource.data.keys().hasOnly(['nome', 'foto', 'ultimo'])
+        && request.resource.data.ultimo == request.time
+        && (request.resource.data.nome == null
+            || (request.resource.data.nome is string && request.resource.data.nome.size() <= 120))
+        && (request.resource.data.foto == null
+            || (request.resource.data.foto is string && request.resource.data.foto.size() <= 500));
+      allow delete: if ehAdmin();
+    }
+
+    // ---------- pedidos de acesso: o usuário pede, o administrador aceita ou recusa ----------
+    match /solicitacoes/{email} {
+      allow get: if (logado() && email == meuEmail()) || ehAdmin();
+      allow list: if ehAdmin();
+      // o próprio usuário cria ou refaz o pedido (sempre "pendente"; não consegue se aprovar)
+      allow create, update: if logado() && email == meuEmail()
+        && request.resource.data.keys().hasOnly(['papel', 'motivo', 'nome', 'em', 'status'])
+        && request.resource.data.papel in ['admin', 'editor', 'cronograma']
+        && request.resource.data.status == 'pendente'
+        && request.resource.data.em == request.time
+        && (request.resource.data.motivo == null
+            || (request.resource.data.motivo is string && request.resource.data.motivo.size() <= 500))
+        && (request.resource.data.nome == null
+            || (request.resource.data.nome is string && request.resource.data.nome.size() <= 80));
+      // o administrador responde (o acesso em si é gravado em acessos/{email}, na mesma operação)
+      allow update: if ehAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'por', 'respondido', 'resposta'])
+        && request.resource.data.status in ['aceita', 'recusada']
+        && request.resource.data.por == meuEmail()
+        && request.resource.data.respondido == request.time
+        && (request.resource.data.resposta == null
+            || (request.resource.data.resposta is string && request.resource.data.resposta.size() <= 300));
+      allow delete: if ehAdmin() || (logado() && email == meuEmail());
     }
 
     // ---------- controles da obra (controles/dragagem e futuros) ----------

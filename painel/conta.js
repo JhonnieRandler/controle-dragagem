@@ -7,6 +7,8 @@ const marcar = (sim) => { try { sim ? localStorage.setItem(MARCA_CONTA, "1") : l
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 const fb = () => import("../firebase/conta.js");
 const NOME_PAPEL = { admin: "administrador", editor: "editor", cronograma: "vê o cronograma" };
+const PAPEL_LONGO = { admin: "Administrador (edita, vê tudo e gerencia acessos)", editor: "Editar e ver tudo", cronograma: "Ver o Cronograma" };
+const ORDEM = [null, "cronograma", "editor", "admin"];      // do menor para o maior acesso
 const GSI_URL = "https://accounts.google.com/gsi/client";
 
 const ERROS = {
@@ -26,8 +28,9 @@ const HTML = `
     <p class="sub" id="contaSub"></p>
     <div id="gBotao" class="gBotao"></div>
     <label data-c="nome">Seu nome <input name="nome" maxlength="80" autocomplete="name"></label>
+    <div class="acoes" data-c="nome" style="justify-content:flex-end"><button class="btn primary" id="btnContaOk" value="ok">Salvar nome</button></div>
+    <div id="contaPedido" class="contaPedido" hidden></div>
     <div class="resImp" id="contaRes" role="status"></div>
-    <div class="acoes" style="justify-content:flex-end"><button class="btn primary" id="btnContaOk" value="ok">Salvar</button></div>
   </form>
 </dialog>`;
 
@@ -47,12 +50,14 @@ export function montar(ses, { comV = (u) => u } = {}) {
   if (ses.papel === "admin") import(comV("./acessos.js")).then((m) => m.montar(ses)).catch((e) => console.error(e));
   document.body.insertAdjacentHTML("beforeend", HTML);
   const dlg = document.getElementById("dlgConta"), f = document.getElementById("fConta"), res = document.getElementById("contaRes");
-  const btnOk = document.getElementById("btnContaOk"), gBotao = document.getElementById("gBotao"), lbNome = f.querySelector('[data-c="nome"]');
+  const btnOk = document.getElementById("btnContaOk"), gBotao = document.getElementById("gBotao"), elsNome = f.querySelectorAll('[data-c="nome"]');
+  const elPed = document.getElementById("contaPedido");
+  const mostrarNome = (sim) => elsNome.forEach((e) => (e.hidden = !sim));
 
   async function abrirEntrar() {
     document.getElementById("contaTit").textContent = "Entrar";
     document.getElementById("contaSub").textContent = "Entre com a sua conta Google. O Painel é aberto a todos; o login libera as abas de quem tem acesso (o administrador cadastra o seu e-mail na aba Acessos).";
-    lbNome.hidden = true; btnOk.hidden = true; gBotao.hidden = false; res.textContent = "Carregando o botão do Google…";
+    mostrarNome(false); elPed.hidden = true; gBotao.hidden = false; res.textContent = "Carregando o botão do Google…";
     if (!dlg.open) dlg.showModal();
     try {
       const [id, C] = await Promise.all([carregarGsi(), fb()]);
@@ -72,12 +77,48 @@ export function montar(ses, { comV = (u) => u } = {}) {
   }
 
   function abrirPerfil() {
-    document.getElementById("contaTit").textContent = "Seu nome";
-    document.getElementById("contaSub").textContent = "Como você aparece na lista de acessos.";
-    lbNome.hidden = false; btnOk.hidden = false; gBotao.hidden = true; res.textContent = "";
+    document.getElementById("contaTit").textContent = "Sua conta";
+    document.getElementById("contaSub").innerHTML = `${esc(ses.email)}<br>Acesso atual: <b>${esc(ses.papel ? PAPEL_LONGO[ses.papel] : "só o Painel")}</b>`;
+    mostrarNome(!!ses.papel); gBotao.hidden = true; res.textContent = "";
     f.elements.nome.value = ses.nome || ses.nomeGoogle || "";
+    desenharPedido();
     if (!dlg.open) dlg.showModal();
-    f.elements.nome.focus();
+  }
+
+  /* ---------- pedido de acesso ---------- */
+  const fDt = (t) => (t && typeof t.toDate === "function" ? t.toDate().toLocaleDateString("pt-BR") : "");
+  function desenharPedido() {
+    const acima = ORDEM.slice(ORDEM.indexOf(ses.papel || null) + 1);   // só acessos maiores que o atual
+    const p = ses.pedido;
+    if (!acima.length && p?.status !== "pendente") { elPed.hidden = true; return; }
+    elPed.hidden = false;
+    if (p?.status === "pendente") {
+      elPed.innerHTML = `<h3>Pedido de acesso</h3><p class="pedEstado pend">Você pediu <b>${esc(PAPEL_LONGO[p.papel])}</b>${fDt(p.em) ? ` em ${fDt(p.em)}` : ""}. Aguardando um administrador.</p>
+        <div class="acoes" style="justify-content:flex-end"><button type="button" class="btn" id="btnPedCancelar">Cancelar pedido</button></div>`;
+      document.getElementById("btnPedCancelar").onclick = async (e) => {
+        const b = e.currentTarget; b.disabled = true;
+        try { await (await fb()).cancelarPedido(); ses.pedido = null; desenharPedido(); atualizarTopo(); res.innerHTML = `<span class="ok">Pedido cancelado.</span>`; }
+        catch (err) { res.innerHTML = `<span class="erro">${esc(msgErro(err))}</span>`; b.disabled = false; }
+      };
+      return;
+    }
+    const ant = p
+      ? `<p class="pedEstado ${p.status === "aceita" ? "ok" : "rec"}">Seu pedido de <b>${esc(PAPEL_LONGO[p.papel])}</b> foi ${p.status === "aceita" ? "aceito" : "recusado"}${fDt(p.respondido) ? ` em ${fDt(p.respondido)}` : ""}${p.resposta ? `: “${esc(p.resposta)}”` : "."}</p>` : "";
+    elPed.innerHTML = `<h3>${ses.papel ? "Pedir mais acesso" : "Pedir acesso"}</h3>${ant}
+      <label>Acesso <select id="pedPapel">${acima.map((k) => `<option value="${k}">${esc(PAPEL_LONGO[k])}</option>`).join("")}</select></label>
+      ${ses.papel ? "" : `<label>Seu nome <input id="pedNome" maxlength="80" autocomplete="name" value="${esc(ses.nomeGoogle || "")}"></label>`}
+      <label>Para quê? <span class="sub">(opcional)</span><textarea id="pedMotivo" rows="2" maxlength="500" placeholder="Ex.: sou do planejamento e acompanho o cronograma"></textarea></label>
+      <div class="acoes" style="justify-content:flex-end"><button type="button" class="btn primary" id="btnPedir">Enviar pedido</button></div>`;
+    document.getElementById("btnPedir").onclick = async (e) => {
+      const b = e.currentTarget, papel = document.getElementById("pedPapel").value;
+      const nome = document.getElementById("pedNome")?.value ?? ses.nome ?? ses.nomeGoogle;
+      b.disabled = true; b.textContent = "Enviando…";
+      try {
+        await (await fb()).solicitarAcesso(papel, document.getElementById("pedMotivo").value, nome);
+        ses.pedido = { papel, status: "pendente" }; desenharPedido(); atualizarTopo();
+        res.innerHTML = `<span class="ok">Pedido enviado. Um administrador vai aceitar ou recusar; quando aceitar, recarregue o painel.</span>`;
+      } catch (err) { res.innerHTML = `<span class="erro">${esc(msgErro(err))}</span>`; b.disabled = false; b.textContent = "Enviar pedido"; }
+    };
   }
 
   f.addEventListener("submit", async (e) => {
@@ -100,10 +141,21 @@ export function montar(ses, { comV = (u) => u } = {}) {
     document.getElementById("btnEntrar").onclick = abrirEntrar;
     return;
   }
-  const papel = ses.papel ? NOME_PAPEL[ses.papel] : "sem acesso extra";
   const foto = ses.foto ? `<img class="contaFoto" src="${esc(ses.foto)}" alt="" referrerpolicy="no-referrer">` : "";
-  el.innerHTML = `<button class="lnk contaEu" id="btnPerfil" title="${esc(ses.email)}${ses.papel ? " — clique para mudar seu nome" : " — peça ao administrador para cadastrar este e-mail na aba Acessos"}">${foto}<span class="contaNome">${esc(ses.nome || ses.email)}</span><b class="contaPapel">${esc(papel)}</b></button>`
-    + `<button class="btn" id="btnSair">Sair</button>`;
-  document.getElementById("btnSair").onclick = sair;
-  document.getElementById("btnPerfil").onclick = () => { if (ses.papel) abrirPerfil(); };
+  function atualizarTopo() {
+    const pend = ses.pedido?.status === "pendente";
+    const papel = ses.papel ? NOME_PAPEL[ses.papel] : pend ? "acesso pedido" : "pedir acesso";
+    el.innerHTML = `<button class="lnk contaEu" id="btnPerfil" title="${esc(ses.email)} — ${ses.papel ? "seu nome e pedido de mais acesso" : "pedir acesso ao Cronograma ou à edição"}">${foto}<span class="contaNome">${esc(ses.nome || ses.nomeGoogle || ses.email)}</span><b class="contaPapel${ses.papel ? "" : " pedir"}">${esc(papel)}</b></button>`
+      + `<button class="btn" id="btnSair">Sair</button>`;
+    document.getElementById("btnSair").onclick = sair;
+    document.getElementById("btnPerfil").onclick = abrirPerfil;
+  }
+  atualizarTopo();
+  // resposta nova do administrador: mostra uma vez
+  const p = ses.pedido;
+  if (p && p.status !== "pendente") {
+    const chave = `dragagem.pedido:${ses.email}:${p.status}:${p.respondido?.toMillis?.() || ""}`;
+    let visto = false; try { visto = localStorage.getItem(chave) === "1"; localStorage.setItem(chave, "1"); } catch (e) {}
+    if (!visto) abrirPerfil();
+  }
 }
