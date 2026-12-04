@@ -370,3 +370,7 @@ body.relAberto{overflow:hidden}
 /* modo relatório: valores dos cartões centralizados */
 .rf-kpis>div,.rf-bats div,.rf-seg{text-align:center;align-items:center;justify-content:center}
 .rf-seg-p{align-items:center}
+/* modo relatório: coluna da esquerda termina junto com a da direita (altura ajustada em relatorio.js) */
+.rel-folha .rf-corpo{align-items:start}
+.rel-folha .rf-planta{flex:1;display:flex;flex-direction:column}
+.rel-folha .rf-planta>svg{margin:auto}
