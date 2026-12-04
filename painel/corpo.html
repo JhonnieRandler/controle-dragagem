@@ -194,7 +194,7 @@
         <label>Batelão <input name="batelao" list="dlBat" required placeholder="TS12"><span class="dica">Nome no evento “Carregamento ciclo N – Batelão TSxx”.</span></label>
         <label>RDO(s) nº <input name="rdo" placeholder="062-063"><span class="dica">Número do RDO. Se o ciclo atravessa dois dias, “062-063”.</span></label>
         <label class="largo">Quadrantes <input name="quadrantes" placeholder="12A/15C"><span class="dica">Coluna “Área de dragagem” (TECON - WS - QUADRANTE-15C) das linhas de carregamento deste ciclo, separados por “/”. Linha sem quadrante: não invente; anote nas observações.</span><span class="aviso" id="cicQuadAviso"></span></label>
-        <label>Bacia <select name="bacia"><option>NORTE</option><option>SUL</option><option>NORTE / SUL</option></select><span class="dica">Preenchida pelos quadrantes.</span></label>
+        <label>Bacia <input name="bacia" readonly tabindex="-1" class="calc" placeholder="— preencha os quadrantes"><span class="dica">Calculada pelos quadrantes: até 4A/5A/6A e platô -5 = Sul; de 9X/10X em diante = Norte.</span></label>
         <label>Cota (m) <input type="number" name="cota" step="0.5" list="dlCota"><span class="dica">Cota do platô sendo dragado.</span></label>
         <label>Início do carregamento <input type="datetime-local" name="inicio_carga" required><span class="dica">Início do 1º evento “(PRO) Carregamento ciclo N”. Se continua no RDO seguinte (“Continuidade carregamento”), vale o início do primeiro.</span></label>
         <label>Fim do carregamento <input type="datetime-local" name="fim_carga"><span class="dica">Término do último “Carregamento / Continuidade carregamento ciclo N”, antes da manobra ou da conexão ao rebocador.</span></label>
