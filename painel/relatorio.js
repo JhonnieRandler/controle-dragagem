@@ -3,7 +3,8 @@
    funções e o estado dele (S, CR, geoMapa, curvasAtividades…). Fica tudo dentro desta função para não
    colidir com os nomes globais do app.js.
    Os números independem dos filtros do Painel: toda a obra, volume ajustado pela batimetria, ciclos pela
-   data de início do carregamento (mesmo critério do fator de ajuste). Abrir direto: index.html#relatorio */
+   data do DESPEJO, como o quadro de check-out e o item 3 dos RDOs da Náutica (o fator de
+   batimetria de cada ciclo continua escolhido pela data de início do carregamento, no app.js). Abrir direto: index.html#relatorio */
 (function () {
   "use strict";
   // cores fixas (tema claro) — a folha é sempre clara, também no PNG e no PDF
@@ -46,7 +47,7 @@
   }
 
   /* ---------- números ---------- */
-  const dia = (c) => c.t.ini ?? c.t.fim;                         // mesmo critério do fator de batimetria
+  const dia = (c) => c.t.des;                                     // batelão despachado: conta no dia do despejo
   function execAtiv(corte) {                                      // id -> Map(dia -> m³ ajustado), rateado entre quadrantes
     const m = new Map(), add = (id, d, v) => { if (!m.has(id)) m.set(id, new Map()); const x = m.get(id); x.set(d, (x.get(d) || 0) + v); };
     for (const c of S.dados.ciclos) {
@@ -209,7 +210,7 @@
           <div class="rf-card"><h3>Batimetrias <small>volume acumulado medido</small></h3><div class="rf-bats">${bats}</div></div>
         </div>
       </div>
-      <div class="rf-rod">Volumes corrigidos pelas batimetrias (depois da última, estimados).
+      <div class="rf-rod">Produção contada no dia do despejo de cada batelão. Volumes corrigidos pelas batimetrias (depois da última, estimados).
         Previsto: ${R.prevFonte === "cronograma" ? `tendência = cronograma atualizado (status ${fData(DS)}); baseline = planejamento original` : "baseline linear da dragagem"} · ${fN(VOLUME_PROJETO)} m³ previstos.
         Gerado em ${new Date().toLocaleDateString("pt-BR")} às ${new Date().toTimeString().slice(0, 5)}.</div>`;
     // as duas colunas terminam na mesma linha: o cartão do mapa cresce até o fim da coluna da direita
