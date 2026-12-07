@@ -63,6 +63,8 @@ function lerQuadrantes(txt){
   const out = new Set(), erros = [];
   if (txt == null) return {lista:[], erros};
   const norm = t => { t = t.trim().toUpperCase().replace(/\s+/g,"");
+    // malha N1-N35 (REV 03, platô -12 Norte): "N17" é a célula N17, não 17N
+    if (/^N\d{1,2}$/.test(t) && window.MAPA_BASE?.malha?.[t]) return {r:"", c:t};
     let m = t.match(/^(\d{1,2})([A-Z])$/); if (m) return {r:+m[1], c:m[2]};
     m = t.match(/^([A-Z])(\d{1,2})$/); if (m) return {r:+m[2], c:m[1]};
     return null; };
@@ -651,7 +653,7 @@ function renderCronograma(){
 } na memória × R$ ${fN(peso*Math.min(1,pr),2)
 } real (${sinal(pr - pm)}R$ ${fN(Math.abs(peso*(Math.min(1,pr)-Math.min(1,pm))),2)
 })</div>` : ""}</div>`;
-  const zonaTxt = a => a.letras ? `colunas ${[...a.letras].reverse().join(", ")}` : a.bloco === "sul5" ? "quadrantes 1–3 (platô -5)" : a.bloco === "norte" ? "malha Norte (9–17)" : "fora da malha";
+  const zonaTxt = a => a.letras ? `colunas ${[...a.letras].reverse().join(", ")}` : a.bloco === "sul5" ? "quadrantes 1–3 (platô -5)" : a.bloco === "norte" ? "malha Norte (9–17 e N1–N35)" : "fora da malha";
   const tm = linhas.reduce((s,l)=>({vol:s.vol+(l.a.vol||0), mem:s.mem+(l.a.mem_acum||0), real:s.real+l.eDS, realC:s.realC+l.e, bl:s.bl+(l.a.vol||0)*(l.pbDS||0),
     vm:s.vm+(l.a.peso||0)*Math.min(1,l.a.mem_pct||0), vr:s.vr+(l.a.peso||0)*Math.min(1,l.a.vol?l.eDS/l.a.vol:0)}), {vol:0,mem:0,real:0,realC:0,bl:0,vm:0,vr:0});
   $("#cmpMem").innerHTML = `<div class="cmpHead"><h3>Avanço real × memória de avanço</h3><div class="sub">Status do cronograma em <b>${fDataC(DS)}</b>: o que a memória apropriou e o que a planilha de ciclos mostra para cada atividade na mesma data${corte - 1 > DS ? `; a parte clara da barra azul é o real até ${fDataC(corte-1)}` : ""}</div></div>
@@ -696,7 +698,7 @@ function renderCronograma(){
 }%</td><td colspan="6"></td><td>${fN(tot.peso,2)
 }</td></tr></tbody></table>`;
   $("#cronNota").innerHTML = `Apropriação automática pelo quadrante de cada ciclo (volume ${S.vol==="aj"?"ajustado pela batimetria":"nominal"}, rateado entre os quadrantes do ciclo; filtros de bacia/batelão/cota não se aplicam aqui). `
-    + `Cota -14 dividida pelas colunas a partir da laje estaqueada: Fase 01 = I, H, G · Fase 02 = F, E, D · Fase 03 = C, B, A. Cota -13 fica no extremo norte, fora da malha da topografia. `
+    + `Cota -14 dividida pelas colunas a partir da laje estaqueada: Fase 01 = I, H, G · Fase 02 = F, E, D · Fase 03 = C, B, A. Cota -13 saiu do plano REV 03: a área virou o platô -12 Norte (quadrantes N1–N35), contado por enquanto na -15 Norte. `
     + `Volumes previstos e pesos: ${CR.memoria || "memória de avanço"} e ${CR.fonte}. Baseline distribuída em curva em S dentro de cada atividade (como o P6); tendência P6 linear entre a data de status e o fim de cada atividade.`
     + (semZona > 1 ? ` ${fN(semZona,2)
 } m³ de ciclos sem quadrante identificado ficam fora das atividades.` : "");
@@ -734,6 +736,9 @@ function renderFases(){
       o += `<g class="celF" data-q="${q}" data-p="${p}"><path d="${G.dCel(q)}" fill="${fill}" stroke="var(--cell-line)" stroke-width=".4"/></g>`;
       rot += `<text x="${cx.toFixed(1)}" y="${(cy+1.4).toFixed(1)}" text-anchor="middle" font-size="${JUNC(q) ? 3 : 3.6}" fill="${ct}" pointer-events="none"${p > 0.005 ? "" : ' opacity=".45"'}>${q}</text>`;
     });
+    // platôs sem quadrantes ligados a uma atividade (REV 03: -12 Norte conta na -15 Norte): previsto pinta, real não tem ciclos
+    platosAtv().forEach(({c, at}) => { const pb = modo === "bl" ? pBL(at) : 0;
+      o += `<path d="${G.pth(c.p,true)}" fill="${pb > 0.005 ? cor(pb) : "transparent"}" stroke="var(--cell-line)" stroke-width=".4" pointer-events="none"/>`; });
     o += rot + contornosZonas(a => fN((modo === "bl" ? pBL(a) : pRe(a)) * 100,2)
  + "%") + rotulosMapa() + `</g>` + norteEscala();
     return `<svg viewBox="${x0} ${y0} ${x1-x0} ${y1-y0}" font-family="Segoe UI,Arial,sans-serif">${o}</svg>`;
@@ -770,7 +775,7 @@ function renderFases(){
 } m³</td><td>${dif((vR-vB)/vT)}</td></tr></tbody></table>`;
   $("#fasesNota").innerHTML = `Previsto: volume de cada atividade distribuído por igual entre os seus quadrantes e, no tempo, em linha reta entre o início e o fim da baseline. `
     + `Real: volume ${S.vol === "aj" ? "ajustado" : "nominal"} acumulado de cada quadrante até o dia, como % da sua cota-parte do previsto (pode passar de 100% onde houve mais de uma passada). `
-    + `A cota -13 fica fora da malha e não aparece no mapa. Datas dos ciclos pela ${({ini:"data de início do carregamento", fim:"data de fim do carregamento", desc:"data do despejo"})[S.ref] || "data do ciclo"}.`;
+    + `Os quadrantes N1–N35 (platô -12 Norte, REV 03, antiga área da -13) entram na -15 Norte. Datas dos ciclos pela ${({ini:"data de início do carregamento", fim:"data de fim do carregamento", desc:"data do despejo"})[S.ref] || "data do ciclo"}.`;
 }
 
 /* ============ Mapa ============ */
@@ -902,13 +907,16 @@ function ligarZoom(svg, b){
 function rotulosMapa(){
   const {box:[x0, y0], rotPlatos} = geoMapa();
   return `<text x="${x0+6}" y="${y0+9}" font-size="5" fill="var(--muted)">CAIS SANTA DULCE DOS POBRES</text>`
-    + rotPlatos.map(([x,y,cota]) => `<text x="${x.toFixed(1)}" y="${(y+5).toFixed(1)}" text-anchor="middle" font-size="4" fill="var(--muted)">Platô ${cota} m</text>`).join("");
+    + rotPlatos.map(([x,y,cota]) => `<text x="${x.toFixed(1)}" y="${(y+5).toFixed(1)}" text-anchor="middle" font-size="4" fill="var(--muted)">Platô ${cota}${/ m /.test(cota) ? "" : " m"}</text>`).join("");
 }
 function norteEscala(){
   const {Vd, box:[x0, , x1, y1]} = geoMapa(), nv = Vd(0, 1), ang = Math.atan2(nv[1], nv[0])*180/Math.PI + 90;
   return `<g transform="translate(${x1-12},${y1-14}) rotate(${ang.toFixed(1)})"><path d="M0,-7 L3,4 L0,2 L-3,4Z" fill="var(--ink)"/><text y="-9" text-anchor="middle" font-size="5" fill="var(--ink)" transform="rotate(${(-ang).toFixed(1)} 0 -10)">N</text></g>`
     + `<g transform="translate(${x0+8},${y1-8})"><line x1="0" x2="20" stroke="var(--ink)" stroke-width=".8"/><line x1="0" x2="0" y1="-1.5" y2="1.5" stroke="var(--ink)" stroke-width=".8"/><line x1="20" x2="20" y1="-1.5" y2="1.5" stroke="var(--ink)" stroke-width=".8"/><text x="10" y="-3" text-anchor="middle" font-size="4" fill="var(--ink)">20 m</text></g>`;
 }
+/* platôs sem quadrantes que entram numa atividade (mapa_base: platô com "bloco"; atividade do bloco sem "letras") */
+const platosAtv = () => (window.MAPA_BASE?.camadas?.plato || []).filter(c => c.bloco)
+  .map(c => ({c, at: ATV().find(a => a.bloco === c.bloco && !a.letras)})).filter(x => x.at);
 /* contorno de cada atividade (arestas não compartilhadas dentro da zona) e rótulo; txt(at) = 2ª linha opcional */
 function contornosZonas(txt){
   const {M, V, vis, rotPlatos, poly} = geoMapa();
@@ -921,6 +929,7 @@ function contornosZonas(txt){
     const d = ares.filter(([a, b, q]) => Math.hypot(b[0]-a[0], b[1]-a[1]) > .3 && !ares.some(([c, e, r]) => r !== q && ((perto(a, c) && perto(b, e)) || (perto(a, e) && perto(b, c)))))
       .map(([a, b]) => `M${a[0].toFixed(1)},${a[1].toFixed(1)}L${b[0].toFixed(1)},${b[1].toFixed(1)}`).join("");
     o += `<path d="${d}" fill="none" stroke="var(--s-ts13)" stroke-width="1.1" stroke-linecap="round" pointer-events="none"/>`;
+    platosAtv().filter(x => x.at.id === at.id).forEach(({c}) => o += `<path d="${geoMapa().pth(c.p,true)}" fill="none" stroke="var(--s-ts13)" stroke-width="1.1" stroke-linejoin="round" pointer-events="none"/>`);
     // rótulo centrado na borda de cima (fases da -14, encostadas no cais) ou na de baixo (demais),
     // sob os quadrantes que tocam essa borda — fora das células e dos rótulos dos platôs
     const vs = qs.flatMap(q => poly[q]), t2 = txt ? txt(at) : "", acima = at.bloco === "sul";
@@ -955,7 +964,11 @@ function geoMapa(){
   B.camadas.plato.forEach(c => base += `<path d="${pth(c.p,true)}" fill="var(--chip)" stroke="var(--muted)" stroke-width=".6" stroke-dasharray="3 2"/>`);
   (B.camadas.talude||[]).forEach(c => base += `<path d="${pth(c.p)}" fill="none" stroke="var(--muted)" stroke-width=".25" opacity=".45"/>`);
   B.camadas.crista.forEach(c => base += `<path d="${pth(c.p)}" fill="none" stroke="var(--muted)" stroke-width=".5" opacity=".8"/>`);
-  const rotPlatos = B.camadas.plato.map(c => { const v = c.p.slice(0,-1).map(V), y = Math.max(...v.map(p=>p[1])), b = v.filter(p => p[1] > y - 4); return [b.reduce((s,p)=>s+p[0],0)/b.length, y, c.cota]; });
+  const rotPlatos = B.camadas.plato.map(c => { const v = c.p.slice(0,-1).map(V), y = Math.max(...v.map(p=>p[1])), b = v.filter(p => p[1] > y - 4); return [b.reduce((s,p)=>s+p[0],0)/b.length, y, c.cota + (c.nome ? ` m ${c.nome}` : "")]; })
+    // sem rótulo quando ele cairia em cima de quadrantes (REV 03: platô -12 Norte, coberto pela malha N1-N35)
+    .filter(([x, y]) => !vis.some(q => { const P = M[q].p.map(V); let d = false;
+      for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > y+4) !== (P[j][1] > y+4) && x < P[i][0] + (y+4 - P[i][1]) * (P[j][0] - P[i][0]) / (P[j][1] - P[i][1])) d = !d;
+      return d; }));
   // Polígonos na vista. Na junção das malhas o desenho sobrepõe 9X/10X (Norte) a 4A/5A (Sul) em meia célula:
   // células mais próximas que um passo da malha são cortadas por uma reta no meio da faixa comum e cada uma fica com o seu lado
   // (a faixa comum é dividida ao meio). Nas demais nada muda.
