@@ -1,9 +1,11 @@
 rules_version = '2';
-// Regras do Cloud Firestore — projeto otws-csd, banco (default).
+// Regras do Cloud Firestore — projeto otws-csd, banco (default). Valem para TODOS os controles da obra
+// (controle-dragagem e controle-estacas guardam cópias iguais deste arquivo: alterou um, copie para o outro).
 // Cole no console: Firestore Database > Regras > Publicar.
 //
 // Quem pode o quê (login do Firebase Authentication com a conta Google; e-mail verificado pelo Google):
-//   qualquer pessoa ............ lê o resumo (controles/{controle}) e os ciclos — tudo o que o Painel mostra
+//   qualquer pessoa ............ lê o resumo (controles/{controle}) e o que os Painéis mostram (ciclos da dragagem;
+//                                cadastro, apontamentos e campo das estacas)
 //   papel "cronograma" ......... + lê o cronograma
 //   papel "editor" ............. + lê tudo e grava (ciclos, batimetrias, cronograma, aferição, histórico)
 //   papel "admin" .............. + gerencia a lista de acessos (coleção acessos)
@@ -106,9 +108,14 @@ service cloud.firestore {
         allow read: if ehEditor();
         allow create: if ehEditor() && request.resource.data.por == meuEmail();
       }
-      // registros/afericao e qualquer subcoleção nova: só editores
+      // demais subcoleções: só editores (ex.: dragagem/registros/afericao), com estas exceções de leitura
+      // do controle de estacas: cadastro, apontamentos e campo (blocos das raiz, provas de carga) são
+      // públicos como o Painel; planos (sequência das raiz e plano de ataque) para quem vê o cronograma
       match /{subcolecao}/{id} {
-        allow read, write: if ehEditor() && !(subcolecao in ['ciclos', 'cronograma', 'publicacoes']);
+        allow read: if (ehEditor() && !(subcolecao in ['ciclos', 'cronograma', 'publicacoes']))
+          || (controle == 'estacas' && subcolecao in ['cadastro', 'apontamentos', 'campo'])
+          || (controle == 'estacas' && subcolecao == 'planos' && veCronograma());
+        allow write: if ehEditor() && !(subcolecao in ['ciclos', 'cronograma', 'publicacoes']);
       }
     }
 

@@ -102,7 +102,8 @@ function interpretar(linhas){
   for (let i = Math.max(h+1,0); i < linhas.length; i++) {
     const l = linhas[i] || [], c = k => l[base + k];
     const num = c(4);
-    if (typeof num !== "number" || !c(0) || typeof c(0) !== "string" || /CICLOS/i.test(c(0))) continue;
+    // sem bacia só vale se tiver início de carga (ciclo recém-lançado sem quadrante; a bacia vem dos quadrantes)
+    if (typeof num !== "number" || (c(0) != null && typeof c(0) !== "string") || /CICLOS/i.test(c(0) || "") || (!c(0) && lerData(c(5)) == null)) continue;
     const av = [], rot = "";
     const dIni = lerData(c(5)), hIni = lerHora(c(6), av, "Hora início carga");
     const dFim = lerData(c(7)), hFim = lerHora(c(8), av, "Hora fim carga");
@@ -125,7 +126,7 @@ function interpretar(linhas){
     if (vol == null && t.fim != null) { vol = 1200; volAj = cfg.fator ? 1200*cfg.fator : null; estimado = true;
       if (t.ret != null) av.push("Ciclo completo sem volume lançado — estimado em 1.200 m³"); }
     if (vol != null && volAj == null && cfg.fator) volAj = vol * cfg.fator;
-    const bacia = String(c(0)).trim().toUpperCase(), pesoB = pesoBacias(q.lista, bacia);
+    const bacia = String(c(0) ?? "").trim().toUpperCase(), pesoB = pesoBacias(q.lista, bacia);
     const bacias = ["NORTE", "SUL"].filter(b => pesoB[b]).concat(Object.keys(pesoB).filter(b => b !== "NORTE" && b !== "SUL"));
     ciclos.push({
       n:num, linha:i+1, bacia, bacias, pesoB, baciaTxt: bacias.join(" / "),
