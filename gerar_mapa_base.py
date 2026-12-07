@@ -8,8 +8,17 @@ Fontes:
 - Projeto Executivo de dragagem (WS-F3-CON-ENG-GEN-DRA-DWG-00001-A), convertido para DXF:
     * cais e curvas batimétricas.
 
-Uso:
-  python gerar_mapa_base.py --arranjo ARRANJO.dxf --executivo EXECUTIVO.dxf
+- Plano de dragagem (opcional, ACAD-PLANO DE DRAGAGEM REV 03), convertido para DXF — aplicado por cima do arranjo:
+    * blocos com 3+ rótulos movidos são refeitos. REV 03: malha do platô -5 refeita (1A-3F): colunas 2-3 dentro
+      do platô (10 m cada), coluna 1 = faixa de 10 m a oeste; linhas A-F = 6 partes iguais do comprimento do platô
+      (o desenho não traça linhas entre as letras: os traços ali são a hachura de talude 'simb_aterro');
+    * tabelas de platô que o arranjo não tem (REV 03: "PLATÔ -12,00m NORTE", na área da antiga cota -13);
+    * malha N1-N35 sobre esse platô (bloco "norte": bacia Norte e, por decisão do usuário em 07/12/2026, atividade
+      da cota -15 Norte até o cronograma ser atualizado — a cota -13 não será mais dragada);
+    * talude: crista e traços do plano, com a faixa nova em volta da área N.
+
+Uso (DWG -> DXF com o ODA File Converter):
+  python gerar_mapa_base.py --arranjo cad/ARRANJO-R01-topografia.dxf       --executivo cad/WS-F3-CON-ENG-GEN-DRA-DWG-00001-A.dxf --plano cad/PLANO-DRAGAGEM-REV03.dxf
 """
 import argparse
 import json
@@ -190,15 +199,214 @@ def ler_arranjo(fn):
     return malha, blocos, float(np.mean(angs)), platos, crista, talude, vertices
 
 
+def tabelas_plato(msp):
+    textos = [(e.plain_text().strip(), e.dxf.insert.x, e.dxf.insert.y)
+              for e in disassemble.recursive_decompose(msp) if e.dxftype() == "MTEXT"]
+    out = []
+    for t, x, y in textos:
+        m = re.search(r"COORDENADAS DOS PONTOS\s*\(PLAT[ÔO]\s*(-?\d+)[,.]?\d*\s*m\s*([A-ZÇÃÕ ]*)\)", t, re.I)
+        if not m:
+            continue
+        linhas = {}
+        for s_, xx, yy in textos:
+            if y - 150 < yy < y - 1 and abs(xx - x) < 90:
+                linhas.setdefault(round(yy, 1), {})[round(xx, 1)] = s_
+        pts = []
+        for yy in sorted(linhas, reverse=True):
+            cols = [linhas[yy][k] for k in sorted(linhas[yy])]
+            if len(cols) == 3 and re.fullmatch(r"\d{2}", cols[0]):
+                try:
+                    pts.append((int(cols[0]), float(cols[1]), float(cols[2])))
+                except ValueError:
+                    pass
+            elif pts:
+                break
+        if len(pts) >= 3:
+            q = [(round(e_, 2), round(n_, 2)) for _, e_, n_ in sorted(pts)]
+            out.append({"p": q + [q[0]], "cota": m[1], "nome": m[2].strip().title() or None})
+    return out
+
+
+def rotulos(msp):
+    rot = {}
+    for a in msp.query("ATTDEF"):
+        t = a.dxf.tag.strip().upper()
+        if not re.fullmatch(r"\d{1,2}[A-Z]", t):
+            continue
+        ap = a.dxf.align_point if a.dxf.hasattr("align_point") else a.dxf.insert
+        rot.setdefault(t, set()).add((round(ap.x, 2), round(ap.y, 2), a.dxf.get("color", 256)))
+    return rot
+
+
+def dentro_pol(p, pol):
+    """Ponto dentro do polígono (par-ímpar)."""
+    x, y, ok = p[0], p[1], False
+    for (x1, y1), (x2, y2) in zip(pol, pol[1:] + pol[:1]):
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+            ok = not ok
+    return ok
+
+
+def malha_n(msp, pl):
+    """REV 03: malha N1-N35 sobre o platô -12 Norte (área da antiga cota -13). Células de 10 m entre as linhas
+    vermelhas (cor 1) do desenho: 7 colunas ao longo de 02->03 e 5 linhas de 02 para 01; N1 no canto 02,
+    numeração por linha (N1-N7, N8-N14...). A coluna N7/N14.../N35 passa do platô e entra no talude."""
+    rot = {}
+    for a in msp.query("ATTDEF"):
+        t = a.dxf.tag.strip().upper()
+        if re.fullmatch(r"N\d{1,2}", t):
+            ap = a.dxf.align_point if a.dxf.hasattr("align_point") else a.dxf.insert
+            rot[t] = np.array([ap.x, ap.y + a.dxf.height / 2])
+    if not rot:
+        return {}
+    P = [np.array(q) for q in pl["p"][:4]]                  # 01, 02, 03, 04
+    O, u, v = P[1], (P[2] - P[1]) / np.linalg.norm(P[2] - P[1]), (P[0] - P[1]) / np.linalg.norm(P[0] - P[1])
+    loc = lambda q: ((q - O) @ u, (q - O) @ v)
+    ver = []                                               # linhas vermelhas paralelas a v (separam colunas)
+    for e in disassemble.recursive_decompose(msp):
+        if e.dxftype() in ("LINE", "LWPOLYLINE") and e.dxf.color == 1:
+            for q in pontos(e):
+                for a, b in zip(q, q[1:]):
+                    a, b = np.array(a), np.array(b); d = b - a; L = np.linalg.norm(d)
+                    if L > 30 and abs(d / L @ v) > 0.98 and -5 < loc((a + b) / 2)[0] < 80 and -5 < loc((a + b) / 2)[1] < 60:
+                        ver.append(sorted([a, b], key=lambda x: loc(x)[1]))
+    ver.sort(key=lambda s_: loc(s_[0])[0])
+    (A0, A1), (B0, B1) = ver[0], ver[-1]                    # bordas da malha: lado 02-01 e lado oposto
+    nc = max((int(t[1:]) - 1) % 7 for t in rot) + 1; nl = (len(rot) + nc - 1) // nc
+    pt = lambda s_, t_: (A0 + (B0 - A0) * s_) * (1 - t_) + (A1 + (B1 - A1) * s_) * t_   # bilinear no quadro
+    malha = {}
+    for t, r in rot.items():
+        k = int(t[1:]) - 1; j, i = k % nc, k // nc
+        cantos = [pt(j / nc, i / nl), pt((j + 1) / nc, i / nl), pt((j + 1) / nc, (i + 1) / nl), pt(j / nc, (i + 1) / nl)]
+        c = sum(cantos) / 4
+        assert dentro_pol(tuple(r), [tuple(x) for x in cantos]), f"rótulo {t} fora da sua célula"
+        malha[t] = {"c": [round(c[0], 2), round(c[1], 2)], "p": [[round(x, 2), round(y, 2)] for x, y in cantos], "bloco": "norte"}
+    print(f"  plano: malha N refeita com {len(malha)} células ({nc} x {nl}), passo "
+          f"{np.linalg.norm(B0 - A0) / nc:.2f} x {np.linalg.norm(A1 - A0) / nl:.2f} m")
+    return malha
+
+
+def talude_plano(msp, celulas=()):
+    """Talude do plano: crista = limite externo da hachura azul (cor 170) — a hachura principal e a nova, em volta da
+    área N; trechos da crista antiga que ficaram dentro da área nova (ou a menos de 4 m dela) saem. Hachuras do talude =
+    traços cor 42, menos os que sobraram do talude antigo dentro das células novas (celulas: polígonos)."""
+    from ezdxf import path as zpath
+    hs = []
+    for e in disassemble.recursive_decompose(msp):
+        if e.dxftype() == "HATCH" and e.dxf.color == 170:
+            ps = [[(q.x, q.y) for q in p.flattening(0.2)] for p in zpath.from_hatch(e)]
+            hs.append(max(ps, key=len))
+    if len(hs) < 2:
+        return None
+    hs.sort(key=len, reverse=True)
+    princ, novas = hs[0], hs[1:]
+    # contorno da hachura nova preenchido: o caminho é um anel aberto, então "dentro" = dentro do fecho convexo
+    def fecho(q):
+        q = sorted(set(q)); cr = lambda o, a, b: (a[0]-o[0])*(b[1]-o[1]) - (a[1]-o[1])*(b[0]-o[0]); lo, hi = [], []
+        for p in q:
+            while len(lo) > 1 and cr(lo[-2], lo[-1], p) <= 0: lo.pop()
+            lo.append(p)
+        for p in reversed(q):
+            while len(hi) > 1 and cr(hi[-2], hi[-1], p) <= 0: hi.pop()
+            hi.append(p)
+        return lo[:-1] + hi[:-1]
+    # anda na crista principal; onde ela entra na área nova, segue a borda externa da hachura nova e volta
+    cr = list(princ)
+    for anel in novas:
+        f = fecho(anel); n = len(cr)
+        den = [dentro_pol(p, f) for p in cr]
+        if not any(den) or all(den):
+            continue
+        k = next(i for i in range(n) if not den[i])            # gira a lista para começar fora
+        cr, den = cr[k:] + cr[:k], den[k:] + den[:k]
+        i0 = den.index(True); i1 = n - 1 - den[::-1].index(True)   # trecho de dentro (um só, contíguo)
+        A = np.array(anel); m = len(anel)
+        a = int(np.hypot(*(A - cr[i0 - 1]).T).argmin()); b = int(np.hypot(*(A - cr[(i1 + 1) % n]).T).argmin())
+        ida = [anel[(a + t) % m] for t in range((b - a) % m + 1)]
+        volta = [anel[(a - t) % m] for t in range((a - b) % m + 1)]
+        fora = lambda r: sum(math.dist(p, q) for p, q in zip(r, r[1:]))   # borda externa = caminho mais longo
+        cr = cr[:i0] + (ida if fora(ida) >= fora(volta) else volta) + cr[i1 + 1:]
+    while len(cr) > 3 and math.dist(cr[0], cr[-1]) < 0.01: cr.pop()
+    sc = simplificar(cr, 0.3); crista = [{"p": r1(sc + sc[:1])}]       # (aberto no DP: pontas iguais zeram a reta)
+    talude = []
+    for e in disassemble.recursive_decompose(msp):
+        if e.dxf.layer == "0" and e.dxf.color == 42 and e.dxftype() in ("LWPOLYLINE", "LINE"):
+            for q in pontos(e):
+                m = ((q[0][0] + q[1][0]) / 2, (q[0][1] + q[1][1]) / 2)
+                if len(q) == 2 and dentro(q, 553500, 553720, 8567700, 8568110) and math.dist(*q) > 3                         and not any(dentro_pol(m, c) for c in celulas):
+                    talude.append({"p": r1(q)})
+    print(f"  plano: talude com {len(crista)} trechos de crista e {len(talude)} traços")
+    return crista, talude
+
+
+def aplicar_plano(fn, fn_arranjo, malha, platos):
+    """Atualiza a malha e os platôs com o plano de dragagem (ver docstring do módulo)."""
+    msp = ezdxf.readfile(fn).modelspace()
+    rot = rotulos(msp)
+    rot0 = {t: next(iter(ps))[:2] for t, ps in rotulos(ezdxf.readfile(fn_arranjo).modelspace()).items()}
+    # deslocamento rótulo -> centro, medido nas células que têm um rótulo só, na mesma posição do arranjo
+    desl = []
+    for t, ps in rot.items():
+        if t in malha and len({(x, y) for x, y, _ in ps}) == 1:
+            x, y, _ = next(iter(ps)); desl.append(np.array(malha[t]["c"]) - np.array([x, y]))
+    desl = np.median(np.array(desl), axis=0)
+    ref = {t: np.array(p) for t, p in rot0.items()}                          # posição do rótulo no arranjo
+    # rótulo que saiu do lugar = célula nova. Na REV 03 sobraram cópias de uma renumeração intermediária
+    # (cor 7, deslocadas uma letra); valem as da cor mais frequente entre os rótulos movidos.
+    longe = {t: [(x, y, c) for x, y, c in ps if t not in ref or np.hypot(x - ref[t][0], y - ref[t][1]) > 0.5] for t, ps in rot.items()}
+    cores = [c for l in longe.values() for _, _, c in l]
+    cor = max(set(cores), key=cores.count) if cores else None
+    novos = {t: np.mean(np.array([(x, y) for x, y, c in l if c == cor]), axis=0) + desl
+             for t, l in longe.items() if any(c == cor for _, _, c in l)}
+    for b in BLOCOS:
+        tags = [t for t in novos if int(t[:-1]) in b["nums"] and t[-1] in b["letras"]]
+        if len(tags) < 3:          # rótulo só empurrado no desenho (REV 03: 16H, 2 m, para não encostar no 15H)
+            if tags: print(f"  plano: bloco {b['id']}: {', '.join(tags)} só mudou o rótulo de lugar — malha mantida")
+            continue
+        A = np.array([[1, int(t[:-1]), b["letras"].index(t[-1])] for t in tags], float)
+        B = np.array([novos[t] for t in tags])
+        sol = np.linalg.lstsq(A, B, rcond=None)[0]; p0, va, vb = sol
+        res = np.hypot(*(A @ sol - B).T)
+        # REV 03, platô -5: os rótulos não ficam no centro das células; as linhas do desenho dividem o próprio
+        # platô (tabela de coordenadas) em 6 linhas (A-F) x 2 colunas (2 e 3), e a coluna 1 é a faixa de mesma
+        # largura logo a oeste do platô. A malha sai dos vértices do platô; os rótulos só conferem.
+        pl = next((q for q in platos if q["cota"] == "-5"), None) if b["id"] == "sul5" else None
+        if pl:
+            P = np.array(pl["p"][:4]); va = (P[1] - P[0]) / 2; vb = (P[3] - P[0]) / 6
+            p0 = P[0] + va / 2 + vb / 2 - 2 * va                      # centro de 2A = P0 + va/2 + vb/2
+            res = np.hypot(*(np.array([p0 + int(t[:-1]) * va + b["letras"].index(t[-1]) * vb for t in tags]) - B).T)
+        print(f"  plano: bloco {b['id']} refeito com {len(tags)} células, passo {np.hypot(*va):.2f} x {np.hypot(*vb):.2f} m, "
+              f"rótulo a {res.mean():.2f} m do centro em média (máx {res.max():.2f})")
+        for t in [t for t in malha if malha[t]["bloco"] == b["id"]]:
+            del malha[t]
+        for t in tags:
+            n, i = int(t[:-1]), b["letras"].index(t[-1])
+            c = p0 + n * va + i * vb
+            cantos = [c + sa * va / 2 + sb * vb / 2 for sa, sb in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+            malha[t] = {"c": [round(c[0], 2), round(c[1], 2)], "p": [[round(x, 2), round(y, 2)] for x, y in cantos], "bloco": b["id"]}
+    # platôs que o arranjo não tem
+    for p in tabelas_plato(msp):
+        if not any(q["p"] == p["p"] for q in platos):
+            platos.append(p); print(f"  plano: platô {p['cota']} {p['nome'] or ''} acrescentado ({len(p['p']) - 1} vértices)")
+    pn = next((q for q in platos if (q.get("nome") or "").lower() == "norte"), None)
+    mn = malha_n(msp, pn) if pn else {}
+    malha.update(mn)
+    return malha, platos, talude_plano(msp, [[tuple(x) for x in c["p"]] for c in mn.values()])
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--arranjo", required=True)
     ap.add_argument("--executivo", required=True)
+    ap.add_argument("--plano")
     a = ap.parse_args()
     malha, blocos, ang, platos, crista, talude, vertices = ler_arranjo(a.arranjo)
+    if a.plano:
+        malha, platos, tal = aplicar_plano(a.plano, a.arranjo, malha, platos)
+        if tal: crista, talude = tal
     ex = ler_executivo(a.executivo)
     dados = {
-        "fonte": os.path.basename(a.arranjo),
+        "fonte": os.path.basename(a.arranjo) + (" + " + os.path.basename(a.plano) if a.plano else ""),
         "malha": malha,
         "blocos": blocos,
         "camadas": {"cais": ex["cais"], "plato": platos, "crista": crista, "talude": talude, "curvas": ex["curvas"]},
