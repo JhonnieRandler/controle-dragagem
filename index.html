@@ -7,21 +7,21 @@
 <!-- versão dos arquivos do painel: ao publicar uma alteração, troque o número em todos os lugares desta página
      (força o navegador a baixar a versão nova em vez de usar a do cache) -->
 <script type="importmap">{"imports":{
-  "./firebase/firebase-init.js":"./firebase/firebase-init.js?v=2026.12.07d",
-  "./firebase/controles.js":"./firebase/controles.js?v=2026.12.07d",
-  "./firebase/dragagem.js":"./firebase/dragagem.js?v=2026.12.07d",
-  "./firebase/conta.js":"./firebase/conta.js?v=2026.12.07d"}}</script>
-<link rel="stylesheet" href="painel/app.css?v=2026.12.07d">
+  "./firebase/firebase-init.js":"./firebase/firebase-init.js?v=2026.12.08a",
+  "./firebase/controles.js":"./firebase/controles.js?v=2026.12.08a",
+  "./firebase/dragagem.js":"./firebase/dragagem.js?v=2026.12.08a",
+  "./firebase/conta.js":"./firebase/conta.js?v=2026.12.08a"}}</script>
+<link rel="stylesheet" href="painel/app.css?v=2026.12.08a">
 <!-- tema salvo aplicado já no carregamento (antes do Firebase), para não piscar o tema errado -->
 <script>try { const t = localStorage.getItem("dragagem.tema"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<script src="mapa_base.js?v=2026.12.07d"></script>
+<script src="mapa_base.js?v=2026.12.08a"></script>
 </head>
 <!-- Página única. O Painel é público; quem entra com login e tem acesso (aba Acessos / coleção acessos)
      vê também Cronograma, Ciclos e aferição e Atualizar dados. Dados do Firebase (controles/dragagem). -->
 <body>
 <div id="app"></div>
-<script src="painel/esqueleto.js?v=2026.12.07d"></script>
-<script type="module" src="painel/iniciar.js?v=2026.12.07d"></script>
+<script src="painel/esqueleto.js?v=2026.12.08a"></script>
+<script type="module" src="painel/iniciar.js?v=2026.12.08a"></script>
 </body>
 </html>

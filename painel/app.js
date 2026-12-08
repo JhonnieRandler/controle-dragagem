@@ -65,7 +65,10 @@ function lerQuadrantes(txt){
   const norm = t => { t = t.trim().toUpperCase().replace(/\s+/g,"");
     // malha N1-N35 (REV 03, platô -12 Norte): "N17" é a célula N17, não 17N
     if (/^N\d{1,2}$/.test(t) && window.MAPA_BASE?.malha?.[t]) return {r:"", c:t};
-    let m = t.match(/^(\d{1,2})([A-Z])$/); if (m) return {r:+m[1], c:m[2]};
+    let m = t.match(/^(\d{1,2})([A-Z])$/);
+    // "29N" que não existe na malha Norte = N29 da malha nova (o RDO 066 escreve assim)
+    if (m && m[2] === "N" && !window.MAPA_BASE?.malha?.[t] && window.MAPA_BASE?.malha?.["N" + +m[1]]) return {r:"", c:"N" + +m[1]};
+    if (m) return {r:+m[1], c:m[2]};
     m = t.match(/^([A-Z])(\d{1,2})$/); if (m) return {r:+m[2], c:m[1]};
     return null; };
   // "/", "-", "–", ";" e "," separam quadrantes (a produção usa "7E - 8E - 8F" como lista)
