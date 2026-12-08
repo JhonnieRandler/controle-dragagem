@@ -188,8 +188,11 @@ export function aplicarNoPainel(d, completo) {
   window.BATIMETRIAS = Array.isArray(p.batimetrias)
     ? p.batimetrias.map((b) => ({ data: isoSerial(b.data), volume: b.volume, tipo: b.tipo || "acumulado", obs: b.obs || "" }))
     : undefined;
-  const quando = fmtData(p.ciclos?.publicado_em);
-  window.FONTE_DADOS = `Firebase · ${d.ciclos.length} ciclos` + (quando ? ` · publicado em ${quando}` : "");
+  // última atualização = o carimbo mais recente entre a publicação dos ciclos, a do resumo e a edição de cada ciclo
+  const ult = [p.ciclos?.publicado_em, p.atualizado_em, ...d.ciclos.map((c) => c.editado_em)]
+    .map(paraData).filter(Boolean).reduce((a, b) => (b > a ? b : a), null);
+  const quando = ult ? `${ult.toLocaleDateString("pt-BR")} às ${ult.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : null;
+  window.FONTE_DADOS = (quando ? `Última atualização: ${quando} · ` : "") + `${d.ciclos.length} ciclos`;
 }
 
 /* ---------- publicação (secret.html) ---------- */
