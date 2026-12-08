@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Controle de Dragagem</title>
+  <style>.f{fill:#0f5c8c}.i{fill:#fff}.l{stroke:#fff}@media (prefers-color-scheme:dark){.f{fill:#4a9fd8}.i{fill:#0b1116}.l{stroke:#0b1116}}</style>
+  <rect class="f" width="64" height="64" rx="14"/>
+  <path class="l" d="M7 33 q3.5 -2.5 7 0 t7 0 t7 0 t7 0 t7 0 t7 0 t7 0" fill="none" stroke-width="2.2" stroke-opacity=".7" stroke-linecap="round"/>
+  <path class="l" d="M8 45 H20 L25 53 H41 L46 45 H56" fill="none" stroke-width="2" stroke-opacity=".7" stroke-dasharray="3 2.5" stroke-linejoin="round"/>
+  <rect class="i" x="38" y="11" width="9" height="8" rx="1.5"/>
+  <path class="i" d="M9 18 H55 L50 27 H14 Z"/>
+  <path class="l" d="M21 26 L30 46" stroke-width="3.4" stroke-linecap="round"/>
+  <rect class="i" x="26" y="45" width="11" height="6" rx="1.5"/>
+</svg>
