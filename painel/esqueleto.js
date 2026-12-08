@@ -10,7 +10,7 @@
   document.getElementById("app").innerHTML = `
   <div class="esqueleto" aria-busy="true" aria-label="Carregando dados do painel">
     <header>
-      <div style="flex:1;min-width:220px">${b("min(420px,80%)", 18)}${b("min(300px,60%)", 10, "margin-top:8px")}</div>
+      <div style="flex:1;min-width:220px;display:flex;gap:12px;align-items:center">${b("40px", 40, "border-radius:10px;flex:none")}<div style="flex:1">${b("min(420px,80%)", 18)}${b("min(300px,60%)", 10, "margin-top:8px")}</div></div>
       <div style="display:flex;gap:8px">${b("86px", 30)}${b("60px", 30)}</div>
     </header>
     <main>

@@ -378,3 +378,11 @@ body.relAberto{overflow:hidden}
 .legend i.tr{width:18px;height:0;border-radius:0;background:none !important;border-top:2px dashed}
 .legend i.tr.pt{border-top-style:dotted;border-top-width:3px}
 form input.calc{background:var(--panel2,transparent);color:var(--muted);cursor:default}
+
+/* logo no cabeçalho (cores do tema) */
+header .marca{display:flex;align-items:center;gap:12px;min-width:0}
+header .logo{width:40px;height:40px;flex:none}
+header .logo .lf{fill:var(--brand)}
+header .logo .li{fill:var(--brand-ink)}
+header .logo .ll,header .logo .la{stroke:var(--brand-ink)}
+@media (max-width:600px){header .logo{width:34px;height:34px}}
