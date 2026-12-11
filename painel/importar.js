@@ -42,7 +42,7 @@ const fmtDH = (m) => `${fDataC(Math.floor(m / 1440))} ${fHora((m % 1440) / 1440)
 function normQuad(q) {
   if (q == null) return null;
   return String(q).trim().split(/[\/;,\-–]/).filter((p) => p.trim()).map((p) => p.trim().toUpperCase().replace(/ /g, ""))
-    .map((p) => { const m = p.match(/^([A-Z])(\d{1,2})$/); return m && !(m[1] === "N" && +m[2] >= 1 && +m[2] <= 35) ? m[2] + m[1] : p; }).join("/");   // N1-N35 (malha do platô -12 Norte) não inverte
+    .map((p) => { const m = p.match(/^([A-Z])(\d{1,2})$/); return m && !(m[1] === "N" && +m[2] >= 1 && +m[2] <= 65) ? m[2] + m[1] : p; }).join("/");   // N1-N65 (malha N: platô -12 Norte e área nova da R03) não inverte
 }
 const quadOk = (q) => !!q && q.split("/").every((p) => /^(\d{1,2}[A-Z]|N\d{1,2})$/.test(p));
 
