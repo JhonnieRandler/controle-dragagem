@@ -17,8 +17,13 @@ Fontes:
       da cota -15 Norte até o cronograma ser atualizado — a cota -13 não será mais dragada);
     * talude: crista e traços do plano, com a faixa nova em volta da área N.
 
+- Quadrículos R03 (opcional, ACAD-WS-F3-CON-CON-GCO-DRA-DWG-00001-R03 QUADRICULOS), convertido para DXF — por último:
+    * malha Norte e N refeitas pela grade de 10 m do desenho; N36-N65 novas, recortadas pelo limite novo de dragagem
+      (ver aplicar_quadriculos).
+
 Uso (DWG -> DXF com o ODA File Converter):
-  python gerar_mapa_base.py --arranjo cad/ARRANJO-R01-topografia.dxf       --executivo cad/WS-F3-CON-ENG-GEN-DRA-DWG-00001-A.dxf --plano cad/PLANO-DRAGAGEM-REV03.dxf
+  python gerar_mapa_base.py --arranjo cad/ARRANJO-R01-topografia.dxf       --executivo cad/WS-F3-CON-ENG-GEN-DRA-DWG-00001-A.dxf --plano cad/PLANO-DRAGAGEM-REV03.dxf \
+      --quadriculos cad/QUADRICULOS-R03.dxf
 """
 import argparse
 import json
@@ -394,20 +399,219 @@ def aplicar_plano(fn, fn_arranjo, malha, platos):
     return malha, platos, talude_plano(msp, [[tuple(x) for x in c["p"]] for c in mn.values()])
 
 
+# ---------------- Desenho de quadrículos (R03) ----------------
+def _faces(segs, snap=0.02):
+    """Faces fechadas de um conjunto de segmentos (corta nos cruzamentos e percorre o grafo planar)."""
+    def inter(a, b, c, d):
+        r, s_ = (b[0] - a[0], b[1] - a[1]), (d[0] - c[0], d[1] - c[1]); den = r[0] * s_[1] - r[1] * s_[0]
+        if abs(den) < 1e-9:
+            return None
+        t = ((c[0] - a[0]) * s_[1] - (c[1] - a[1]) * s_[0]) / den; u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den
+        return (t, u) if -1e-6 <= t <= 1 + 1e-6 and -1e-6 <= u <= 1 + 1e-6 else None
+    cortes = [[0, 1] for _ in segs]
+    for i in range(len(segs)):
+        for j in range(i + 1, len(segs)):
+            r = inter(*segs[i], *segs[j])
+            if r: cortes[i].append(r[0]); cortes[j].append(r[1])
+    key = lambda q: (round(q[0] / snap), round(q[1] / snap))
+    pos, adj = {}, {}
+    for (a, b), ts in zip(segs, cortes):
+        P = [(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t) for t in sorted(set(ts))]
+        for q1, q2 in zip(P, P[1:]):
+            k1, k2 = key(q1), key(q2)
+            if k1 != k2:
+                pos.setdefault(k1, q1); pos.setdefault(k2, q2)
+                adj.setdefault(k1, set()).add(k2); adj.setdefault(k2, set()).add(k1)
+    ang = lambda u, v: math.atan2(pos[v][1] - pos[u][1], pos[v][0] - pos[u][0])
+    srt = {u: sorted(vs, key=lambda v: ang(u, v)) for u, vs in adj.items()}
+    usados, F = set(), []
+    for u in srt:
+        for v in srt[u]:
+            face, a, b = [], u, v
+            while (a, b) not in usados and len(face) < 5000:
+                usados.add((a, b)); face.append(pos[a])
+                L = srt[b]; a, b = b, L[(L.index(a) - 1) % len(L)]
+            if len(face) > 2:
+                A = sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(face, face[1:] + face[:1])) / 2
+                if A > 0.5: F.append((A, face))
+    return F
+
+
+def _recorta(pol, a, b):
+    """Sutherland-Hodgman: parte de pol à esquerda da reta a->b."""
+    lado = lambda q: (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])
+    out = []
+    for p, q in zip(pol, pol[1:] + pol[:1]):
+        sp, sq = lado(p), lado(q)
+        if sp >= 0: out.append(p)
+        if (sp >= 0) != (sq >= 0):
+            t = sp / (sp - sq); out.append((p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t))
+    return out
+
+
+def aplicar_quadriculos(fn, malha):
+    """R03 QUADRÍCULOS (ACAD-WS-F3-CON-CON-GCO-DRA-DWG-00001-R03): a malha Norte (9A-16G...) e a N (N1-N65) são uma só
+    grade de 10,00 m, desenhada em linhas vermelhas (cor 1). A grade sai das células inteiras do desenho (ajuste exato);
+    toda célula Norte/N vira o quadrado da grade que contém o seu rótulo. Novas na R03: N36-N65, na faixa nova a leste
+    e no canto sudeste; as que encostam no limite novo de dragagem (polilinha cor 2) são recortadas por ele. Saem 11M, 12M,
+    13L, 14J, 15I, 16H e 17A-17G, que viraram N58, N57, N56, N55, N54, N53 e N45-N51."""
+    msp = ezdxf.readfile(fn).modelspace()
+    xa, xb, ya, yb = 553560, 553740, 8567860, 8568110
+    segs = []
+    for e in disassemble.recursive_decompose(msp):
+        if e.dxftype() in ("LINE", "LWPOLYLINE") and e.dxf.layer == "0" and e.dxf.color == 1:
+            for q in pontos(e):
+                segs += [(a, b) for a, b in zip(q, q[1:]) if math.dist(a, b) > 0.05
+                         and any(xa < x < xb and ya < y < yb for x, y in (a, b))]
+    F = _faces(segs)
+    LET = BLOCOS[2]["letras"]
+    rot = {}
+    for a in msp.query("ATTDEF"):
+        t = a.dxf.tag.strip().upper()
+        m_ = re.fullmatch(r"(\d{1,2})([A-Z])", t)
+        if re.fullmatch(r"N\d{1,2}", t) or (m_ and 9 <= int(m_[1]) <= 17 and m_[2] in LET):
+            ap = a.dxf.align_point if a.dxf.hasattr("align_point") else a.dxf.insert
+            rot.setdefault(t, (ap.x, ap.y + a.dxf.height / 2))
+    # índice na grade: Norte = (número, letra); N1-N35 = 7 colunas x 5 linhas, deslocadas (+9, -5) da Norte
+    def idx(t):
+        if t[0] == "N":
+            k = int(t[1:]) - 1
+            return (9 + k % 7, -5 + k // 7) if k < 35 else None
+        return (int(t[:-1]), LET.index(t[-1]))
+    A, B = [], []
+    for t, p in rot.items():
+        ij = idx(t)
+        c = [f for f in F if ij and dentro_pol(p, f[1])]
+        if c:
+            ar, pts = min(c)
+            if len(pts) == 4 and 99 < ar < 101.5:
+                A.append([1, *ij]); B.append(np.mean(pts, axis=0))
+    A, B = np.array(A, float), np.array(B)
+    sol = np.linalg.lstsq(A, B, rcond=None)[0]; p0, va, vb = sol
+    res = np.hypot(*(A @ sol - B).T)
+    assert res.max() < 0.05, f"grade do R03 irregular ({res.max():.2f} m)"
+    # limite novo: polilinha fechada cor 2; borda externa = trecho dela no fecho convexo (sentido anti-horário)
+    lim = next(q for e in msp.query("LWPOLYLINE") if e.dxf.color == 2 and e.dxf.layer == "0" for q in pontos(e) if len(q) > 6)
+    lim = [tuple(q) for q in lim]
+    if lim[0] == lim[-1]: lim = lim[:-1]
+    # fecho convexo (anti-horário); borda = fecho sem a aresta que não é lado da polilinha (a que fecha a área por dentro)
+    pts = sorted(set(lim)); cruz = lambda o, a_, b_: (a_[0] - o[0]) * (b_[1] - o[1]) - (a_[1] - o[1]) * (b_[0] - o[0])
+    inf, sup = [], []
+    for q in pts:
+        while len(inf) >= 2 and cruz(inf[-2], inf[-1], q) <= 0: inf.pop()
+        inf.append(q)
+    for q in reversed(pts):
+        while len(sup) >= 2 and cruz(sup[-2], sup[-1], q) <= 0: sup.pop()
+        sup.append(q)
+    fecho = inf[:-1] + sup[:-1]
+    lados = {frozenset(e_) for e_ in zip(lim, lim[1:] + lim[:1])}
+    k = next(i for i in range(len(fecho)) if frozenset((fecho[i], fecho[(i + 1) % len(fecho)])) not in lados)
+    borda = [fecho[(k + 1 + j) % len(fecho)] for j in range(len(fecho))]
+    novas = {t for t in rot if t[0] == "N" and int(t[1:]) > 35}
+    print("  quadrículos R03: limite novo, borda externa:", [(round(x, 1), round(y, 1)) for x, y in borda])
+    antes = {t for t, c in malha.items() if c["bloco"] == "norte"}
+    for t in antes:
+        del malha[t]
+    for t, p in rot.items():
+        S = np.array([va, vb]).T
+        f = np.linalg.solve(S, np.array(p) - p0)
+        ij = idx(t) or tuple(int(round(x)) for x in f)
+        assert np.hypot(*(f - ij)) < 0.45, f"rótulo {t} fora da sua célula"
+        c = p0 + ij[0] * va + ij[1] * vb
+        pol = [tuple(c + sa * va / 2 + sb * vb / 2) for sa, sb in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        if t in novas:
+            for a, b in zip(borda, borda[1:]):
+                pol = _recorta(pol, a, b)
+        assert len(pol) >= 3, f"célula {t} ficou fora do limite de dragagem"
+        cc = np.mean(pol, axis=0)
+        malha[t] = {"c": [round(cc[0], 2), round(cc[1], 2)], "p": [[round(x, 2), round(y, 2)] for x, y in pol], "bloco": "norte"}
+    # nomes que saíram -> nome novo da mesma célula da grade (para os ciclos lançados antes da R03 continuarem no mapa)
+    pos = {}
+    for t, p in rot.items():
+        f = np.linalg.solve(np.array([va, vb]).T, np.array(p) - p0); pos[idx(t) or tuple(int(round(x)) for x in f)] = t
+    apelidos = {t: pos[idx(t)] for t in sorted(antes - set(rot)) if idx(t) in pos}
+    print(f"  quadrículos R03: nomes antigos -> novos: {apelidos}")
+    print(f"  quadrículos R03: grade {np.hypot(*va):.3f} x {np.hypot(*vb):.3f} m ajustada em {len(A)} células; "
+          f"{len(rot)} células Norte/N ({len(novas)} novas); saíram: {', '.join(sorted(antes - set(rot))) or '-'}")
+    return malha, lim, borda, [c["p"] for t, c in malha.items() if t in novas], apelidos
+
+
+def ajustar_talude(crista, talude, lim, borda, novas):
+    """Crista que atravessava a faixa nova (R03): os vértices dentro do fecho convexo da área nova saem e o
+    buraco é fechado pela borda externa do limite, afastada para fora pela largura do talude ali (mediana da distância
+    até a borda dos vértices de crista a menos de 15 m dela). Traços de talude dentro da área nova saem."""
+    def dist_borda(q):
+        best = 1e9
+        for a, b in zip(borda, borda[1:]):
+            a, b, q_ = np.array(a), np.array(b), np.array(q); d = b - a
+            t = np.clip((q_ - a) @ d / (d @ d), 0, 1); best = min(best, np.linalg.norm(q_ - a - t * d))
+        return best
+    cen = np.mean(np.array(lim), axis=0)
+    def externos(off):
+        ext = []
+        for k, q in enumerate(borda):
+            q = np.array(q)                     # normal para fora: média das normais dos lados vizinhos
+            nn = np.array([0.0, 0.0])
+            for v in (borda[k - 1] if k > 0 else None, borda[k + 1] if k + 1 < len(borda) else None):
+                if v is None: continue
+                d = np.array(v) - q; m_ = np.array([d[1], -d[0]]) / np.linalg.norm(d)
+                if m_ @ (q - cen) < 0: m_ = -m_
+                nn += m_
+            ext.append(tuple(q + nn / np.linalg.norm(nn) * off))
+        return ext
+    nova = []
+    for c in crista:
+        pts = [tuple(q) for q in c["p"]]
+        if pts[0] == pts[-1]: pts = pts[:-1]
+        fora = [not dentro_pol(q, borda) for q in pts]          # borda fechada = fecho convexo da área nova
+        if all(fora):
+            nova.append(c); continue
+        perto = [dist_borda(q) for q, f in zip(pts, fora) if f and dist_borda(q) < 15]
+        off = float(np.median(perto)) if perto else 3.0
+        ext = externos(off)
+        fora = [f and dist_borda(q) > off / 2 for q, f in zip(pts, fora)]   # rente à borda nova também sai
+        r0 = next(k for k in range(len(pts)) if fora[k] and not fora[k - 1])      # começa logo depois de um buraco
+        pts, fora = pts[r0:] + pts[:r0], fora[r0:] + fora[:r0]
+        novo, k, n_bur = [], 0, 0
+        while k < len(pts):
+            if fora[k]:
+                novo.append(pts[k]); k += 1; continue
+            j = k
+            while j < len(pts) and not fora[j]: j += 1
+            a_, b_ = pts[k - 1], pts[j % len(pts)]
+            ka = min(range(len(ext)), key=lambda x: math.dist(ext[x], a_)); kb = min(range(len(ext)), key=lambda x: math.dist(ext[x], b_))
+            meio = ext[ka:kb + 1] if ka <= kb else ext[kb:ka + 1][::-1]
+            novo += [q for q in meio if math.dist(q, a_) > 2 and math.dist(q, b_) > 2]
+            n_bur += 1; k = j
+        nova.append({"p": r1(novo + novo[:1])})
+        print(f"  quadrículos R03: crista contornando a área nova ({n_bur} trecho(s), {sum(1 for f in fora if not f)} vértices "
+              f"trocados pela borda afastada {off:.1f} m)")
+    # traços do talude antigo que caíram dentro da área nova (algum ponto dentro do fecho dela) saem
+    tal = [t for t in talude if not any(dentro_pol(tuple(q), borda) for q in t["p"] + [list(np.mean(np.array(t["p"]), axis=0))])]
+    if len(tal) < len(talude): print(f"  quadrículos R03: {len(talude) - len(tal)} traços de talude dentro da área nova saíram")
+    return nova, tal
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--arranjo", required=True)
     ap.add_argument("--executivo", required=True)
     ap.add_argument("--plano")
+    ap.add_argument("--quadriculos")
     a = ap.parse_args()
     malha, blocos, ang, platos, crista, talude, vertices = ler_arranjo(a.arranjo)
+    apelidos = {}
     if a.plano:
         malha, platos, tal = aplicar_plano(a.plano, a.arranjo, malha, platos)
         if tal: crista, talude = tal
+    if a.quadriculos:
+        malha, lim, borda, novas, apelidos = aplicar_quadriculos(a.quadriculos, malha)
+        crista, talude = ajustar_talude(crista, talude, lim, borda, novas)
     ex = ler_executivo(a.executivo)
     dados = {
-        "fonte": os.path.basename(a.arranjo) + (" + " + os.path.basename(a.plano) if a.plano else ""),
+        "fonte": " + ".join(os.path.basename(f) for f in (a.arranjo, a.plano, a.quadriculos) if f),
         "malha": malha,
+        "apelidos": apelidos,
         "blocos": blocos,
         "camadas": {"cais": ex["cais"], "plato": platos, "crista": crista, "talude": talude, "curvas": ex["curvas"]},
         "vertices": vertices,

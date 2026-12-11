@@ -63,8 +63,8 @@ def norm_quad(q):
     out = []
     for p in partes:
         m = re.fullmatch(r"([A-Z])(\d{1,2})", p)
-        # N1-N35 = malha nova do platô -12 Norte (plano REV 03): "N17" fica N17, não vira 17N
-        out.append(f"{m[2]}{m[1]}" if m and not (m[1] == "N" and 1 <= int(m[2]) <= 35) else p)
+        # N1-N65 = malha N (plano REV 03 + quadrículos R03): "N17" fica N17, não vira 17N
+        out.append(f"{m[2]}{m[1]}" if m and not (m[1] == "N" and 1 <= int(m[2]) <= 65) else p)
     return "/".join(out)
 
 

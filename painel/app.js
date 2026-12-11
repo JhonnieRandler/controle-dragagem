@@ -63,7 +63,7 @@ function lerQuadrantes(txt){
   const out = new Set(), erros = [];
   if (txt == null) return {lista:[], erros};
   const norm = t => { t = t.trim().toUpperCase().replace(/\s+/g,"");
-    // malha N1-N35 (REV 03, platô -12 Norte): "N17" é a célula N17, não 17N
+    // malha N1-N65 (REV 03 + quadrículos R03): "N17" é a célula N17, não 17N
     if (/^N\d{1,2}$/.test(t) && window.MAPA_BASE?.malha?.[t]) return {r:"", c:t};
     let m = t.match(/^(\d{1,2})([A-Z])$/);
     // "29N" que não existe na malha Norte = N29 da malha nova (o RDO 066 escreve assim)
@@ -75,7 +75,9 @@ function lerQuadrantes(txt){
   for (const parte of String(txt).split(/[\/;,\-–]/)) {
     if (!parte.trim()) continue;
     const q = norm(parte);
-    if (q) out.add(q.r + q.c); else erros.push(parte.trim());
+    // nome que saiu na R03 (17A-17G, 16H, 15I, 14J, 13L, 12M, 11M) = mesma célula com o nome novo (N45-N58)
+    if (q) { const k = q.r + q.c, ap = window.MAPA_BASE?.apelidos?.[k]; out.add(ap && !window.MAPA_BASE.malha[k] ? ap : k); }
+    else erros.push(parte.trim());
   }
   return {lista:[...out], erros};
 }
@@ -656,7 +658,7 @@ function renderCronograma(){
 } na memória × R$ ${fN(peso*Math.min(1,pr),2)
 } real (${sinal(pr - pm)}R$ ${fN(Math.abs(peso*(Math.min(1,pr)-Math.min(1,pm))),2)
 })</div>` : ""}</div>`;
-  const zonaTxt = a => a.letras ? `colunas ${[...a.letras].reverse().join(", ")}` : a.bloco === "sul5" ? "quadrantes 1–3 (platô -5)" : a.bloco === "norte" ? "malha Norte (9–17 e N1–N35)" : "fora da malha";
+  const zonaTxt = a => a.letras ? `colunas ${[...a.letras].reverse().join(", ")}` : a.bloco === "sul5" ? "quadrantes 1–3 (platô -5)" : a.bloco === "norte" ? "malha Norte (9–16 e N1–N65)" : "fora da malha";
   const tm = linhas.reduce((s,l)=>({vol:s.vol+(l.a.vol||0), mem:s.mem+(l.a.mem_acum||0), real:s.real+l.eDS, realC:s.realC+l.e, bl:s.bl+(l.a.vol||0)*(l.pbDS||0),
     vm:s.vm+(l.a.peso||0)*Math.min(1,l.a.mem_pct||0), vr:s.vr+(l.a.peso||0)*Math.min(1,l.a.vol?l.eDS/l.a.vol:0)}), {vol:0,mem:0,real:0,realC:0,bl:0,vm:0,vr:0});
   $("#cmpMem").innerHTML = `<div class="cmpHead"><h3>Avanço real × memória de avanço</h3><div class="sub">Status do cronograma em <b>${fDataC(DS)}</b>: o que a memória apropriou e o que a planilha de ciclos mostra para cada atividade na mesma data${corte - 1 > DS ? `; a parte clara da barra azul é o real até ${fDataC(corte-1)}` : ""}</div></div>
@@ -701,7 +703,7 @@ function renderCronograma(){
 }%</td><td colspan="6"></td><td>${fN(tot.peso,2)
 }</td></tr></tbody></table>`;
   $("#cronNota").innerHTML = `Apropriação automática pelo quadrante de cada ciclo (volume ${S.vol==="aj"?"ajustado pela batimetria":"nominal"}, rateado entre os quadrantes do ciclo; filtros de bacia/batelão/cota não se aplicam aqui). `
-    + `Cota -14 dividida pelas colunas a partir da laje estaqueada: Fase 01 = I, H, G · Fase 02 = F, E, D · Fase 03 = C, B, A. Cota -13 saiu do plano REV 03: a área virou o platô -12 Norte (quadrantes N1–N35), contado por enquanto na -15 Norte. `
+    + `Cota -14 dividida pelas colunas a partir da laje estaqueada: Fase 01 = I, H, G · Fase 02 = F, E, D · Fase 03 = C, B, A. Cota -13 saiu do plano REV 03: a área virou o platô -12 Norte (quadrantes N1–N35), contado por enquanto na -15 Norte, assim como a área nova dos quadrículos R03 (N36–N65). `
     + `Volumes previstos e pesos: ${CR.memoria || "memória de avanço"} e ${CR.fonte}. Baseline distribuída em curva em S dentro de cada atividade (como o P6); tendência P6 linear entre a data de status e o fim de cada atividade.`
     + (semZona > 1 ? ` ${fN(semZona,2)
 } m³ de ciclos sem quadrante identificado ficam fora das atividades.` : "");
@@ -778,7 +780,7 @@ function renderFases(){
 } m³</td><td>${dif((vR-vB)/vT)}</td></tr></tbody></table>`;
   $("#fasesNota").innerHTML = `Previsto: volume de cada atividade distribuído por igual entre os seus quadrantes e, no tempo, em linha reta entre o início e o fim da baseline. `
     + `Real: volume ${S.vol === "aj" ? "ajustado" : "nominal"} acumulado de cada quadrante até o dia, como % da sua cota-parte do previsto (pode passar de 100% onde houve mais de uma passada). `
-    + `Os quadrantes N1–N35 (platô -12 Norte, REV 03, antiga área da -13) entram na -15 Norte. Datas dos ciclos pela ${({ini:"data de início do carregamento", fim:"data de fim do carregamento", desc:"data do despejo"})[S.ref] || "data do ciclo"}.`;
+    + `Os quadrantes N1–N65 (platô -12 Norte da REV 03, antiga área da -13, e área nova dos quadrículos R03) entram na -15 Norte. Datas dos ciclos pela ${({ini:"data de início do carregamento", fim:"data de fim do carregamento", desc:"data do despejo"})[S.ref] || "data do ciclo"}.`;
 }
 
 /* ============ Mapa ============ */
