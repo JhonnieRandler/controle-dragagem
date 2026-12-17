@@ -163,6 +163,19 @@ function serialP6(v) {
   const m = String(v).match(/^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})\s*(A)?/);
   return m ? [d2s(+m[3], +m[2], +m[1]), !!m[4]] : [null, false];
 }
+function aplicarMemoria(ativ, mem) {
+  if (!mem) return;
+  const ws = mem.wb.Sheets["Dragagem"];
+  if (!ws) throw new Error('memória sem a aba "Dragagem"');
+  linhasDe(ws).slice(2).forEach((r) => { if (r && ativ[r[1]]) Object.assign(ativ[r[1]], { vol: r[3], mem_acum: r[6], mem_pct: r[7], mem_ant: r[4] }); });
+}
+// Só a memória nova: datas e pesos vêm do cronograma em uso (P6 publicado pelo Painel Gerencial)
+function comMemoria(cr, mem) {
+  const atividades = cr.atividades.map((a) => ({ ...a })), ativ = Object.fromEntries(atividades.map((a) => [a.id, a]));
+  aplicarMemoria(ativ, mem);
+  const { p6Novo, ...resto } = cr;
+  return { ...resto, memoria: mem.nome, atividades };
+}
 function lerCronograma(p6, mem) {
   const wb = p6.wb, ativa = wb.Workbook?.WBView?.[0]?.activeTab ?? 0;
   const L = linhasDe(wb.Sheets[wb.SheetNames[ativa]]), Z = zonas();
@@ -175,11 +188,7 @@ function lerCronograma(p6, mem) {
     ativ[r[0]] = { id: r[0], nome: r[1], bl_ini: bi, bl_fim: bf, ini, ini_real: iniR, fim, fim_real: fimR, peso: r[6] || 0 };
   }
   if (!Object.keys(ativ).length) throw new Error("nenhuma atividade de dragagem (A1240…A1280) encontrada no extrato");
-  if (mem) {
-    const ws = mem.wb.Sheets["Dragagem"];
-    if (!ws) throw new Error('memória sem a aba "Dragagem"');
-    linhasDe(ws).slice(2).forEach((r) => { if (r && ativ[r[1]]) Object.assign(ativ[r[1]], { vol: r[3], mem_acum: r[6], mem_pct: r[7], mem_ant: r[4] }); });
-  }
+  aplicarMemoria(ativ, mem);
   const atividades = [
     ...Object.keys(Z).filter((k) => ativ[k]).map((k) => ({ ...ativ[k], ...Z[k], tipo: "dragagem" })),
     ...EXTRAS.filter((k) => ativ[k]).map((k) => ({ ...ativ[k], rotulo: "Batimetria", tipo: "batimetria" })),
@@ -198,9 +207,11 @@ function statusFirebase() {
     + (local ? `Os dados exibidos vêm dos <b>arquivos locais</b> (dados_dragagem.js / cronograma_dragagem.js). Use <b>Publicar</b> abaixo para gravá-los no Firebase.<br>` : "")
     + `Ciclos no Firebase: ${pc ? `<b>${pc.total}</b> · publicados em ${fq(pc.publicado_em)} · fontes: ${esc(Object.values(pc.fontes || {}).filter(Boolean).join(", "))}` : "nenhum"}<br>`
     + `Cronograma no Firebase: ${pr ? `status ${pr.data_status ? fData(FB.isoSerial(pr.data_status)) : "—"} · publicado em ${fq(pr.publicado_em)} · ${esc([pr.fonte, pr.memoria].filter(Boolean).join(" + "))}` : "nenhum"}`
+    + (window.CRONOGRAMA?.p6Novo ? `<br><span class="ok">Em uso: P6 de ${fData(window.CRONOGRAMA.data_status)} publicado pelo Painel Gerencial (datas e pesos). Clique em <b>Publicar cronograma</b> para atualizar também a página pública.</span>` : "")
     + `<br><span class="sub">Banco: Cloud Firestore (default) · projeto otws-csd · caminho controles/dragagem</span>`;
   $("#btnPubCiclos").disabled = !(IMP.ciclos || (local && window.DRAGAGEM_PADRAO));
-  $("#btnPubCron").disabled = !(IMP.cron || (!pr && window.CRONOGRAMA));
+  // sem arquivo novo, publica o cronograma em uso se ainda não houver um, ou se o P6 do Painel Gerencial for mais novo
+  $("#btnPubCron").disabled = !(IMP.cron || ((!pr || window.CRONOGRAMA?.p6Novo) && window.CRONOGRAMA));
 }
 
 function diferencas(novo) {
@@ -254,8 +265,8 @@ $("#btnPubCiclos").onclick = async () => {
 $("#btnLerCron").onclick = async () => {
   try {
     const [p6, mem] = await Promise.all([abrirXlsx($("#arqP6")), abrirXlsx($("#arqMemoria"))]);
-    if (!p6) return msg("#resCron", "Escolha o extrato do cronograma (P6).", "erro");
-    const cr = lerCronograma(p6, mem);
+    if (!p6 && !(mem && window.CRONOGRAMA)) return msg("#resCron", "Escolha a memória de avanço (as datas e pesos vêm do P6 publicado pelo Painel Gerencial) ou um extrato do cronograma (P6).", "erro");
+    const cr = p6 ? lerCronograma(p6, mem) : comMemoria(window.CRONOGRAMA, mem);
     IMP.cron = cr;
     const lin = cr.atividades.map((a) => `<tr><td><b>${esc(a.rotulo)}</b> <span class="sub">${a.id}</span></td><td>${a.vol != null ? fN(a.vol) : "—"}</td>`
       + `<td>${a.bl_ini != null ? `${fDataC(a.bl_ini)} – ${fDataC(a.bl_fim)}` : "—"}</td><td>${a.ini != null ? `${fDataC(a.ini)}${a.ini_real ? " A" : ""} – ${fDataC(a.fim)}${a.fim_real ? " A" : ""}` : "—"}</td>`
@@ -268,8 +279,8 @@ $("#btnLerCron").onclick = async () => {
 };
 
 $("#btnPubCron").onclick = async () => {
-  const cr = IMP.cron || window.CRONOGRAMA;
-  if (!cr) return;
+  const { p6Novo, ...cr } = IMP.cron || window.CRONOGRAMA || {};
+  if (!cr.atividades) return;
   const b = $("#btnPubCron"); b.disabled = true; msg("#resCron", "Publicando…");
   try {
     const r = await FB.publicarCronograma(cr);
