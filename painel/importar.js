@@ -3,8 +3,8 @@
    publica no Firebase (window.FB, de firebase/dragagem.js).
    - Ciclos: mesma regra do consolidar_dados.py — o AFERIDO (apontador, conferido com os RDOs) prevalece;
      a PRODUÇÃO só preenche lacunas; o Controle de Dragagem traz a batimetria (fator de ajuste).
-   - Cronograma: mesma regra do gerar_cronograma.py — extrato do P6 + memória de avanço (aba "Dragagem"),
-     com a apropriação por quadrante (critério de 02/12/2026). */
+   - Cronograma: datas, pesos e curvas vêm do P6 publicado pelo Painel Gerencial (cronograma comum); aqui só entra a
+     memória de avanço (aba "Dragagem": volumes previstos e apropriação). Zonas: critério de 02/12/2026. */
 
 const IMP = { ciclos: null, cron: null, arquivosCiclos: [] };
 
@@ -138,31 +138,7 @@ function consolidar(af, pr, ctl) {
   return { linhas, meta };
 }
 
-/* ---------- cronograma (porte do gerar_cronograma.py) ---------- */
-// Critério de apropriação (02/12/2026): -14 Sul por colunas a partir da laje estaqueada; -08 = platô -5;
-// -15 = malha Norte; -13 fora da malha. Se o cronograma publicado tiver outro critério, ele prevalece.
-const ZONAS_PADRAO = {
-  A1240: { rotulo: "-14 · Fase 01", bloco: "sul", letras: "GHI" },
-  A1241: { rotulo: "-14 · Fase 02", bloco: "sul", letras: "DEF" },
-  A1242: { rotulo: "-14 · Fase 03", bloco: "sul", letras: "ABC" },
-  A1243: { rotulo: "-08", bloco: "sul5" },
-  A1250: { rotulo: "-15 · Norte", bloco: "norte" },
-  A1260: { rotulo: "-13 · Norte", bloco: null },
-};
-const EXTRAS = ["A1270", "A1280"];                                  // batimetrias (só datas)
-function zonas() {
-  const z = JSON.parse(JSON.stringify(ZONAS_PADRAO));
-  (window.CRONOGRAMA?.atividades || []).filter((a) => a.tipo === "dragagem").forEach((a) => {
-    z[a.id] = { rotulo: a.rotulo, bloco: a.bloco ?? null, ...(a.letras ? { letras: a.letras } : {}) };
-  });
-  return z;
-}
-function serialP6(v) {
-  if (v == null || v === "") return [null, false];
-  if (typeof v === "number") return [Math.floor(v), false];
-  const m = String(v).match(/^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})\s*(A)?/);
-  return m ? [d2s(+m[3], +m[2], +m[1]), !!m[4]] : [null, false];
-}
+/* ---------- cronograma: memória de avanço sobre o cronograma em uso ---------- */
 function aplicarMemoria(ativ, mem) {
   if (!mem) return;
   const ws = mem.wb.Sheets["Dragagem"];
@@ -176,26 +152,6 @@ function comMemoria(cr, mem) {
   const { p6Novo, ...resto } = cr;
   return { ...resto, memoria: mem.nome, atividades };
 }
-function lerCronograma(p6, mem) {
-  const wb = p6.wb, ativa = wb.Workbook?.WBView?.[0]?.activeTab ?? 0;
-  const L = linhasDe(wb.Sheets[wb.SheetNames[ativa]]), Z = zonas();
-  const titulo = (L.slice(1, 4).find((r) => r && r[1]) || [])[1] || "";
-  const md = String(titulo).match(/(\d{2})-(\d{2})-(\d{4})/);
-  const ativ = {};
-  for (const r of L) {
-    if (!r || !(r[0] in Z || EXTRAS.includes(r[0]))) continue;
-    const [bi] = serialP6(r[2]), [bf] = serialP6(r[3]), [ini, iniR] = serialP6(r[4]), [fim, fimR] = serialP6(r[5]);
-    ativ[r[0]] = { id: r[0], nome: r[1], bl_ini: bi, bl_fim: bf, ini, ini_real: iniR, fim, fim_real: fimR, peso: r[6] || 0 };
-  }
-  if (!Object.keys(ativ).length) throw new Error("nenhuma atividade de dragagem (A1240…A1280) encontrada no extrato");
-  aplicarMemoria(ativ, mem);
-  const atividades = [
-    ...Object.keys(Z).filter((k) => ativ[k]).map((k) => ({ ...ativ[k], ...Z[k], tipo: "dragagem" })),
-    ...EXTRAS.filter((k) => ativ[k]).map((k) => ({ ...ativ[k], rotulo: "Batimetria", tipo: "batimetria" })),
-  ];
-  return { fonte: p6.nome, memoria: mem ? mem.nome : null, data_status: md ? d2s(+md[3], +md[2], +md[1]) : null, atividades };
-}
-
 /* ---------- interface ---------- */
 const msg = (el, html, tipo = "") => { $(el).innerHTML = tipo ? `<span class="${tipo}">${html}</span>` : html; };
 const fq = (t) => { const d = t && t.toDate ? t.toDate() : null; return d ? d.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—"; };
@@ -204,7 +160,7 @@ function statusFirebase() {
   const p = FB.principal, pc = p?.ciclos, pr = p?.cronograma;
   const local = FB.origem !== "firebase";
   $("#fbStatus").innerHTML = (FB.erro ? `<span class="erro">Não foi possível ler o Firebase: ${esc(FB.erro.message)}</span><br>` : "")
-    + (local ? `Os dados exibidos vêm dos <b>arquivos locais</b> (dados_dragagem.js / cronograma_dragagem.js). Use <b>Publicar</b> abaixo para gravá-los no Firebase.<br>` : "")
+    + (local ? `Os dados exibidos vêm dos <b>arquivos locais</b> (dados_dragagem.js). Use <b>Publicar</b> abaixo para gravá-los no Firebase.<br>` : "")
     + `Ciclos no Firebase: ${pc ? `<b>${pc.total}</b> · publicados em ${fq(pc.publicado_em)} · fontes: ${esc(Object.values(pc.fontes || {}).filter(Boolean).join(", "))}` : "nenhum"}<br>`
     + `Cronograma no Firebase: ${pr ? `status ${pr.data_status ? fData(FB.isoSerial(pr.data_status)) : "—"} · publicado em ${fq(pr.publicado_em)} · ${esc([pr.fonte, pr.memoria].filter(Boolean).join(" + "))}` : "nenhum"}`
     + (window.CRONOGRAMA?.p6Novo ? `<br><span class="ok">Em uso: P6 de ${fData(window.CRONOGRAMA.data_status)} publicado pelo Painel Gerencial (datas e pesos). Clique em <b>Publicar cronograma</b> para atualizar também a página pública.</span>` : "")
@@ -264,9 +220,10 @@ $("#btnPubCiclos").onclick = async () => {
 
 $("#btnLerCron").onclick = async () => {
   try {
-    const [p6, mem] = await Promise.all([abrirXlsx($("#arqP6")), abrirXlsx($("#arqMemoria"))]);
-    if (!p6 && !(mem && window.CRONOGRAMA)) return msg("#resCron", "Escolha a memória de avanço (as datas e pesos vêm do P6 publicado pelo Painel Gerencial) ou um extrato do cronograma (P6).", "erro");
-    const cr = p6 ? lerCronograma(p6, mem) : comMemoria(window.CRONOGRAMA, mem);
+    const mem = await abrirXlsx($("#arqMemoria"));
+    if (!mem) return msg("#resCron", "Escolha a memória de avanço.", "erro");
+    if (!window.CRONOGRAMA) return msg("#resCron", "Nenhum cronograma em uso: publique a semana no Painel Gerencial (Fechar semana).", "erro");
+    const cr = comMemoria(window.CRONOGRAMA, mem);
     IMP.cron = cr;
     const lin = cr.atividades.map((a) => `<tr><td><b>${esc(a.rotulo)}</b> <span class="sub">${a.id}</span></td><td>${a.vol != null ? fN(a.vol) : "—"}</td>`
       + `<td>${a.bl_ini != null ? `${fDataC(a.bl_ini)} – ${fDataC(a.bl_fim)}` : "—"}</td><td>${a.ini != null ? `${fDataC(a.ini)}${a.ini_real ? " A" : ""} – ${fDataC(a.fim)}${a.fim_real ? " A" : ""}` : "—"}</td>`

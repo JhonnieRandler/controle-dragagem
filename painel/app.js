@@ -400,7 +400,7 @@ function renderCharts(cs){
   const Bg = periodoBaseline();
   const B = !comPrev ? null : atvBL.length ? {ini: Math.min(...atvBL.map(a=>a.bl_ini)), fim: Math.max(...atvBL.map(a=>a.bl_fim))} : Bg;
   const alvo = S.bacia ? atvBL.reduce((s,a)=>s+a.vol,0) : VOLUME_PROJETO;
-  const blAte = d => atvBL.length ? atvBL.reduce((s,a) => s + a.vol * fracS(d+1, a.bl_ini, a.bl_fim), 0)       // por atividade (cronograma), curva em S
+  const blAte = d => atvBL.length ? atvBL.reduce((s,a) => s + a.vol * fracBL(a, d+1), 0)       // por atividade: curva diária do P6 (ou sino)
     : alvo * (blFrac(d) ?? 0);                                                                                   // público: curva do resumo
   let soma = 0, j = 0; const acuAte = d => { while (j < todos.length && refData(todos[j]) < d+1) soma += volB(todos[j++]); return soma; };
   // tendência parte do último dia com produção do período (mesma conta do card "Previsão de término")
@@ -496,7 +496,7 @@ const ATV = () => CR ? CR.atividades.filter(a => a.tipo === "dragagem") : [];
    tem acesso) ou do resumo público (datas e volumes liberados pelo usuário em 04/12/2026; o resto do cronograma é restrito) */
 const baciaAtv = a => /bacia norte/i.test(a.nome || "") ? "NORTE" : /bacia sul/i.test(a.nome || "") ? "SUL" : a.bloco === "norte" ? "NORTE" : a.bloco ? "SUL" : null;
 function ATV_BL(){
-  const l = CR ? ATV().map(a => ({bacia: baciaAtv(a), bl_ini: a.bl_ini, bl_fim: a.bl_fim, vol: a.vol})) : (window.RESUMO_DRAGAGEM?.baseline_atividades || []);
+  const l = CR ? ATV().map(a => ({bacia: baciaAtv(a), bl_ini: a.bl_ini, bl_fim: a.bl_fim, vol: a.vol, cp: a.cp})) : (window.RESUMO_DRAGAGEM?.baseline_atividades || []);
   return l.filter(a => a.vol > 0 && a.bl_ini != null && a.bl_fim != null);
 }
 const atvPorId = id => CR?.atividades.find(a => a.id === id);
@@ -535,11 +535,18 @@ function uteisAntes(x){                                      // nº de dias úte
 const fracS = (x, a, b) => { if (a == null || b == null) return 0;
   const n = uteisAntes(b + 1) - uteisAntes(a); if (n <= 0) return sino(fracLin(x, a, b));
   return sino(Math.max(0, Math.min(1, (uteisAntes(x) - uteisAntes(a)) / n))); };
+/* Curva diária do P6 (recurso ponderador, publicada pelo Painel Gerencial): c = [1º dia (serial), v0, v1, ...].
+   Fração da atividade feita ANTES do dia x = acumulado até x-1 / total. Substitui o sino acima quando existe. */
+const fracCurva = (c, x) => { let a = 0, t = 0; for (let i = 1; i < c.length; i++) { t += c[i]; if (c[0] + i - 1 < x) a += c[i]; } return t ? a / t : 0; };
+const fracBL = (a, x) => a.cp ? fracCurva(a.cp, x) : fracS(x, a.bl_ini, a.bl_fim);
+// tendência depois da data de status: o que falta da atividade segue a curva de tendência do P6 a partir de DS+1
+const fracTend = (a, x, DS) => { if (!a.ct) return fracLin(x, Math.max(DS+1, a.ini ?? DS+1), Math.max(a.fim ?? DS, DS));
+  const f0 = fracCurva(a.ct, DS+1); return f0 >= 1 ? 1 : Math.max(0, Math.min(1, (fracCurva(a.ct, x) - f0) / (1 - f0))); };
 /* fração do projeto prevista na baseline no FIM do dia d: pelas atividades (quem vê o cronograma), pela curva
    publicada no resumo (público) ou, sem nada disso, linear no período da baseline */
 function blFrac(d){
   const atv = ATV_BL();
-  if (atv.length) return atv.reduce((s,a) => s + a.vol * fracS(d+1, a.bl_ini, a.bl_fim), 0) / atv.reduce((s,a) => s + a.vol, 0);
+  if (atv.length) return atv.reduce((s,a) => s + a.vol * fracBL(a, d+1), 0) / atv.reduce((s,a) => s + a.vol, 0);
   const B = periodoBaseline(); if (!B) return null;
   return Math.min(1, Math.max(0, (d + 1 - B.ini) / B.dias));
 }
@@ -551,9 +558,9 @@ function curvasAtividades(ids, ex, corte){
   const vTot = atv.reduce((s,a)=>s+(a.vol||0),0);
   const extra = ids.includes("sem") ? ["sem"] : [];
   const exT = lim => [...atv.map(a=>a.id), ...extra].reduce((s,id)=>s+exAte(id, lim), 0);
-  const bl = t => atv.reduce((s,a)=>s + (a.vol||0) * fracS(t+1, a.bl_ini, a.bl_fim), 0);
+  const bl = t => atv.reduce((s,a)=>s + (a.vol||0) * fracBL(a, t+1), 0);
   const p6 = t => t + 1 <= DS + 1 ? exT(t+1) : atv.reduce((s,a) => { const e = exAte(a.id, DS+1), r = Math.max(0, (a.vol||0) - e);
-      return s + e + r * fracLin(t+1, Math.max(DS+1, a.ini ?? DS+1), Math.max(a.fim ?? DS, DS)); }, 0) + extra.reduce((s,id)=>s+exAte(id, DS+1),0);
+      return s + e + r * fracTend(a, t+1, DS); }, 0) + extra.reduce((s,id)=>s+exAte(id, DS+1),0);
   const E = exT(corte), ritmo = (E - exT(corte - JANELA_RITMO)) / JANELA_RITMO;
   const fimProj = ritmo > 0 ? corte + Math.max(0, vTot - E) / ritmo : null;
   return {atv, vTot, bl, p6, exT, E, ritmo, fimProj};
@@ -729,7 +736,7 @@ function renderFases(){
   }
   G.vis.forEach(q => { const z = zonaDe(q); if (z) nCel.set(z, (nCel.get(z) || 0) + 1); });
   const ex = execPorAtividade();
-  const pBL = a => fracS(lim, a.bl_ini, a.bl_fim), pRe = a => a.vol ? somaAte(ex.get(a.id), lim) / a.vol : 0;
+  const pBL = a => fracBL(a, lim), pRe = a => a.vol ? somaAte(ex.get(a.id), lim) / a.vol : 0;
   const cores = seqCores(), nC = cores.length, cor = p => cores[Math.min(nC - 1, Math.floor(Math.min(1, p) * nC * .9999))];
   const [x0, y0, x1, y1] = G.box;
   const svg = (modo, id) => {
