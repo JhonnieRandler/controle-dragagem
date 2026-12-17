@@ -965,7 +965,12 @@ function geoMapa(){
   const pth = (pts, fechar) => pts.map((p,i)=>{ const [x,y]=V(p); return `${i?"L":"M"}${x.toFixed(1)},${y.toFixed(1)}`; }).join("") + (fechar ? "Z" : "");
   let base = `<rect x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" fill="var(--card)"/>`;
   B.camadas.curvas.forEach(c => base += `<path d="${pth(c.p)}" fill="none" stroke="var(--grid)" stroke-width=".5"/>`);
-  B.camadas.cais.forEach(c => base += `<path d="${pth(c.p,true)}" fill="var(--cell-line)" opacity=".7"/>`);
+  // fundo (painel/fundo.js): cais igual ao do controle de estacas e beira da água/península (0 m) só como contorno leve
+  const F = window.MAPA_FUNDO;
+  if (F) { const e = Vd(F.E0-O[0], F.N0-O[1]), m = [-lH[0], nH[0], -lH[1], nH[1], e[0], e[1]].map(v => +v.toFixed(6));
+    base += `<path d="${pth(F.margem)}" fill="none" stroke="var(--muted)" stroke-width=".6" vector-effect="non-scaling-stroke" opacity=".35"/>`
+      + `<path transform="matrix(${m.join(" ")})" d="${F.cais}" fill="none" stroke="var(--muted)" stroke-width=".6" vector-effect="non-scaling-stroke" opacity=".45"/>`; }
+  else B.camadas.cais.forEach(c => base += `<path d="${pth(c.p,true)}" fill="var(--cell-line)" opacity=".7"/>`);
   B.camadas.plato.forEach(c => base += `<path d="${pth(c.p,true)}" fill="var(--chip)" stroke="var(--muted)" stroke-width=".6" stroke-dasharray="3 2"/>`);
   (B.camadas.talude||[]).forEach(c => base += `<path d="${pth(c.p)}" fill="none" stroke="var(--muted)" stroke-width=".25" opacity=".45"/>`);
   B.camadas.crista.forEach(c => base += `<path d="${pth(c.p)}" fill="none" stroke="var(--muted)" stroke-width=".5" opacity=".8"/>`);
@@ -1021,7 +1026,7 @@ function renderMapaReal(){
   const naoLoc = [...noDado].filter(q => !M[q]);
   const lgH = `<div class="legend" style="margin-top:8px">${legenda.map(([c,t])=>`<span><i style="background:${c}"></i>${t}</span>`).join("")}
     <span><i style="background:var(--chip);border:1px dashed var(--muted)"></i>Platô de projeto</span>
-    <span><i style="background:var(--cell-line)"></i>Cais</span>    ${dia!=null?'<span><i style="border:2px solid var(--ink)"></i>dragado no dia</span>':""}</div>`;
+    ${window.MAPA_FUNDO ? "" : '<span><i style="background:var(--cell-line)"></i>Cais</span>'}    ${dia!=null?'<span><i style="border:2px solid var(--ink)"></i>dragado no dia</span>':""}</div>`;
   $("#mapa").innerHTML = `<div class="mapaZoom"><svg viewBox="${x0} ${y0} ${x1-x0} ${y1-y0}" font-family="Segoe UI,Arial,sans-serif">${o}</svg>
     <div class="zbtn"><button class="btn" id="zMais" title="Aproximar" aria-label="Aproximar">+</button><button class="btn" id="zMenos" title="Afastar" aria-label="Afastar">−</button><button class="btn" id="zReset" title="Ver tudo" aria-label="Ver tudo">⤢</button><span id="zNivel"></span></div></div>` + lgH;
   ligarZoom($("#mapa svg"), [x0, y0, x1-x0, y1-y0]);
