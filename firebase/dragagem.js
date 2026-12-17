@@ -6,6 +6,9 @@
                                            baseline_ini, baseline_fim}  ← o que o index.html (leitura) usa
    controles/dragagem/ciclos/{0001}        um documento por ciclo (horários em "AAAA-MM-DDTHH:MM", hora local)
    controles/dragagem/cronograma/{A1240}   uma atividade do P6 por documento (datas "AAAA-MM-DD")
+   controles/cronograma/cronograma/atividades  cronograma comum publicado pelo Painel Gerencial a cada semana (datas e
+                                           pesos de todas as atividades do P6): se for mais novo, substitui datas e
+                                           pesos das atividades acima pelo ID (volumes e memória continuam daqui)
    controles/dragagem/registros/afericao   divergências aferido × produção
    controles/dragagem/publicacoes/{auto}   histórico
 
@@ -107,6 +110,20 @@ export function cronogramaDeDocs(info, docs) {
     atividades: docs.map(({ _id, ordem, ...a }) => { const x = { ...a }; DATAS_CR.forEach((k) => (x[k] = isoSerial(a[k]))); return x; }),
   };
 }
+/** Aplica o cronograma comum (P6 da semana, publicado pelo Painel Gerencial) se ele for mais novo que o publicado
+    aqui: datas, pesos e "real" de cada atividade, pelo ID. Volumes, memória e zonas continuam os daqui.
+    p6Novo = true avisa a aba Atualizar dados que vale republicar (atualiza também o resumo da página pública). */
+export function comP6(cr, doc) {
+  let P = null; try { P = doc?.dados ? JSON.parse(doc.dados) : null; } catch (e) { console.warn("Cronograma comum inválido", e); }
+  const ds = isoSerial(P?.dataRef);
+  if (!P?.ativ || !ds || (cr.data_status != null && cr.data_status > ds)) return cr;
+  const novo = cr.data_status == null || ds > cr.data_status;
+  const atividades = cr.atividades.map((a) => {
+    const x = P.ativ[a.id]; if (!x) return a;
+    return { ...a, bl_ini: isoSerial(x[0]), bl_fim: isoSerial(x[1]), ini: isoSerial(x[2]), fim: isoSerial(x[3]), peso: x[4], ini_real: !!x[5], fim_real: !!x[6] };
+  });
+  return { ...cr, fonte: P.fonte, data_status: ds, atividades, p6Novo: novo };
+}
 /** volume previsto, período da dragagem na baseline e, por atividade, só bacia + datas da baseline + volume (o que a
     página de leitura precisa para a curva prevista; liberado pelo usuário em 04/12/2026 — nomes, tendência P6, pesos e
     a aba Cronograma continuam restritos) */
@@ -130,11 +147,12 @@ export async function lerPublico() {
 }
 /** Parte restrita (as regras exigem login com o papel certo): cronograma e/ou aferição. */
 export async function lerRestrito({ cronograma = false, afericao = false } = {}) {
-  const [af, atividades] = await Promise.all([
+  const [af, atividades, p6] = await Promise.all([
     afericao ? lerDoc(ID, "registros", "afericao") : null,
     cronograma ? lerColecao(ID, "cronograma", "ordem") : [],
+    cronograma ? lerDoc("cronograma", "cronograma", "atividades").catch(() => null) : null,
   ]);
-  return { afericao: af, atividades };
+  return { afericao: af, atividades, p6 };
 }
 /** Lê do Firestore. completo = true traz também aferição e cronograma (editores). */
 export async function lerDragagem({ completo = false } = {}) {
@@ -148,7 +166,7 @@ export async function lerDragagem({ completo = false } = {}) {
     publicada por qualquer pessoa chama aoMudar(d) com tudo atualizado (agrupado em 400 ms, para uma
     publicação de 90 ciclos virar uma atualização só). */
 export function vigiar() {
-  const est = { principal: null, ciclos: [], afericao: null, atividades: [] }, paradas = [];
+  const est = { principal: null, ciclos: [], afericao: null, atividades: [], p6: null }, paradas = [];
   let aoMudar = null, t = null;
   const dados = () => (est.principal ? { ...est } : { principal: null, ciclos: [], afericao: null, atividades: [] });
   const avisar = () => { if (!aoMudar) return; clearTimeout(t); t = setTimeout(() => aoMudar(dados()), 400); };
@@ -167,6 +185,7 @@ export function vigiar() {
     restrito: ({ cronograma = false, afericao = false } = {}) => Promise.all([
       afericao && parte("afericao", (cb, e) => ouvirDoc(ID, "registros", "afericao", cb, e)),
       cronograma && parte("atividades", (cb, e) => ouvirColecao(ID, "cronograma", "ordem", cb, e)),
+      cronograma && parte("p6", (cb, e) => ouvirDoc("cronograma", "cronograma", "atividades", cb, e)).catch((e) => console.warn("Cronograma comum:", e)),
     ]).then(dados),
     ativar: (fn) => { aoMudar = fn; },
     parar: () => { clearTimeout(t); paradas.splice(0).forEach((f) => f()); },
@@ -180,7 +199,7 @@ export function aplicarNoPainel(d, completo) {
   const r = p.resumo || {};
   window.RESUMO_DRAGAGEM = { volume_previsto: r.volume_previsto || null, baseline_ini: isoSerial(r.baseline_ini), baseline_fim: isoSerial(r.baseline_fim),
     baseline_atividades: Array.isArray(r.baseline_atividades) ? r.baseline_atividades.map((a) => ({ ...a, bl_ini: isoSerial(a.bl_ini), bl_fim: isoSerial(a.bl_fim) })) : [] };
-  if (completo && d.atividades.length) window.CRONOGRAMA = cronogramaDeDocs(p.cronograma, d.atividades);
+  if (completo && d.atividades.length) window.CRONOGRAMA = comP6(cronogramaDeDocs(p.cronograma, d.atividades), d.p6);
   // batimetrias cadastradas (fator de ajuste por período); sem a lista, o painel usa o resultado único do legado
   // calendário do recurso de avanço no P6 (dias da semana úteis + folgas), só para a curva prevista; não aparece em tela
   const cal = p.calendario_avanco;
