@@ -117,14 +117,19 @@ export function comP6(cr, doc) {
   let P = null; try { P = doc?.dados ? JSON.parse(doc.dados) : null; } catch (e) { console.warn("Cronograma comum inválido", e); }
   const ds = isoSerial(P?.dataRef);
   if (!P?.ativ || !ds || (cr.data_status != null && cr.data_status > ds)) return cr;
-  const novo = cr.data_status == null || ds > cr.data_status;
+  // curva diária do P6 com o 1º dia em serial do Excel: [serial, v0, v1, ...] (pontos-base do total da atividade)
+  const curva = (c) => (c ? [isoSerial(c[0]), ...c.slice(1)] : null);
+  // republicar também quando o publicado ainda não tem as curvas (a página pública usa a da linha de base)
+  const novo = cr.data_status == null || ds > cr.data_status || cr.atividades.some((a) => P.cp?.[a.id] && !a.cp);
   const atividades = cr.atividades.map((a) => {
     const x = P.ativ[a.id]; if (!x) return a;
-    return { ...a, bl_ini: isoSerial(x[0]), bl_fim: isoSerial(x[1]), ini: isoSerial(x[2]), fim: isoSerial(x[3]), peso: x[4], ini_real: !!x[5], fim_real: !!x[6] };
+    return { ...a, bl_ini: isoSerial(x[0]), bl_fim: isoSerial(x[1]), ini: isoSerial(x[2]), fim: isoSerial(x[3]), peso: x[4], ini_real: !!x[5], fim_real: !!x[6],
+      cp: curva(P.cp?.[a.id]) || a.cp || null, ct: curva(P.ct?.[a.id]) || a.ct || null };
   });
   return { ...cr, fonte: P.fonte, data_status: ds, atividades, p6Novo: novo };
 }
-/** volume previsto, período da dragagem na baseline e, por atividade, só bacia + datas da baseline + volume (o que a
+/** volume previsto, período da dragagem na baseline e, por atividade, só bacia + datas da baseline + volume + curva diária
+    da linha de base no P6 (cp, 1º dia em serial do Excel) (o que a
     página de leitura precisa para a curva prevista; liberado pelo usuário em 04/12/2026 — nomes, tendência P6, pesos e
     a aba Cronograma continuam restritos) */
 export function resumoDoCronograma(cr, emSerial = false) {
@@ -132,7 +137,7 @@ export function resumoDoCronograma(cr, emSerial = false) {
   const bl = at.filter((a) => a.bl_ini != null && a.bl_fim != null);
   const ini = bl.length ? Math.min(...bl.map((a) => a.bl_ini)) : null, fim = bl.length ? Math.max(...bl.map((a) => a.bl_fim)) : null;
   const bacia = (a) => (/bacia norte/i.test(a.nome || "") ? "NORTE" : /bacia sul/i.test(a.nome || "") ? "SUL" : a.bloco === "norte" ? "NORTE" : a.bloco ? "SUL" : null);
-  const lista = bl.filter((a) => a.vol > 0).map((a) => ({ bacia: bacia(a), bl_ini: a.bl_ini, bl_fim: a.bl_fim, vol: a.vol }));
+  const lista = bl.filter((a) => a.vol > 0).map((a) => ({ bacia: bacia(a), bl_ini: a.bl_ini, bl_fim: a.bl_fim, vol: a.vol, ...(a.cp ? { cp: a.cp } : {}) }));
   const r = { volume_previsto: at.reduce((s, a) => s + (a.vol || 0), 0) || null, baseline_ini: ini, baseline_fim: fim, baseline_atividades: lista };
   if (!emSerial) return { ...r, baseline_ini: serialIso(ini), baseline_fim: serialIso(fim),
     baseline_atividades: lista.map((a) => ({ ...a, bl_ini: serialIso(a.bl_ini), bl_fim: serialIso(a.bl_fim) })) };
