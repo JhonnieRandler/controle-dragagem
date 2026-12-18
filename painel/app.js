@@ -340,13 +340,13 @@ function renderKpis(cs){
     ["Carregamento médio", fHr(tCarga), tCarga ? `${fN(1200 * (aj && volNom ? vol / volNom : 1) / tCarga)} m³/h` : "—"],
     ["Ciclo completo médio", fHr(tTot), "carga ao retorno"],
   ];
-  const tag = dPP == null ? "" : `<span class="dtag ${dPP >= 0 ? "pos" : "neg"}">${dPP >= 0 ? "+" : "−"}${fN(Math.abs(dPP),1)} p.p. ${dPP >= 0 ? "à frente" : "atrás"}</span>`;
+  const tag = dPP == null ? "" : `<span class="dtag ${dPP >= 0 ? "pos" : "neg"}">${dPP >= 0 ? "+" : "−"}${fN(Math.abs(dPP),2)}% ${dPP >= 0 ? "à frente" : "atrás"}</span>`;
   const hero = `<div class="kpi hero" title="${esc(`Volume ${aj ? "ajustado" : "nominal"} acumulado até ${fData(corte)} sobre o previsto no ${FONTE_PREVISTO}.`
       + (B ? ` Previsto: baseline do cronograma (${fData(B.ini)} a ${fData(B.fim)}), cada atividade em curva em S como no P6.` : ""))}">
     <div class="t">Avanço do projeto</div>
-    <div class="v">${fN(pct*100,1)}%<small>real</small></div>
+    <div class="v">${fN(pct*100,2)}%<small>real</small></div>
     <div class="s">${fN(acu)} de ${fN(VOLUME_PROJETO)} m³ · faltam ${fN(resta)} m³</div>
-    <div class="heroDelta">${pctPrev != null ? `<span>Previsto em ${fData(corte)}: <b>${fN(pctPrev*100,1)}%</b></span>${tag}` : `<span>sem cronograma para comparar</span>`}</div>
+    <div class="heroDelta">${pctPrev != null ? `<span>Previsto em ${fData(corte)}: <b>${fN(pctPrev*100,2)}%</b></span>${tag}` : `<span>sem cronograma para comparar</span>`}</div>
     <div class="heroRef"><span><i class="lg"></i>real ${aj ? "(ajustado)" : "(nominal)"}</span>${pctPrev != null ? `<span><i class="mk"></i>previsto na baseline</span>` : ""}</div>
     <div class="bar"><i style="width:${Math.min(100,pct*100)}%"></i>${pctPrev != null ? `<span class="prev" style="left:${pctPrev*100}%"></span>` : ""}</div>
   </div>`;
@@ -640,13 +640,13 @@ function renderCronograma(){
     <div style="overflow-x:auto"><svg viewBox="0 0 ${W} ${T + linhas.length*H + 4}" style="min-width:640px;width:100%" font-family="Segoe UI,Arial,sans-serif">${o}</svg></div>`;
   const tot = linhas.reduce((s,l)=>({vol:s.vol+(l.a.vol||0), e:s.e+l.e, peso:s.peso+(l.a.peso||0), val:s.val+(l.a.peso||0)*Math.min(1,l.p||0), mem:s.mem+(l.a.mem_acum||0), eDS:s.eDS+l.eDS}), {vol:0,e:0,peso:0,val:0,mem:0,eDS:0});
   const sit = l => l.pb == null || l.p == null ? "" : l.p - l.pb >= -0.02 ? `<span class="tag">em dia</span>` : `<span class="tag warn">${fN((l.p-l.pb)*100,2)
-} p.p.</span>`;
+}%</span>`;
   // ---- comparativo visual: avanço real (planilha) × memória de avanço, na data de status ----
   const pc = v => Math.max(0, Math.min(100, v * 100));
   const sinal = v => v >= 0 ? "+" : "−";
   const dTag = (dv, dp) => `<span class="dtag ${dv >= 0 ? "pos" : "neg"}">${sinal(dv)}${fN(Math.abs(dv),2)
 } m³ · ${sinal(dp)}${fN(Math.abs(dp*100),2)
-} p.p.</span>`;
+}%</span>`;
   const rotBar = (p, txt) => `<span style="${pc(p) > 80 ? `right:${100-pc(p)}%;padding-right:6px;color:#fff` : `left:${pc(p)}%;padding-left:6px`}">${txt}</span>`;
   const barras = (pm, pr, prC, pbl) => `<div class="cmpBar">
       <div class="trk"><b class="mem" style="width:${pc(pm)}%"></b>${rotBar(pm, `Memória ${fN(pm*100,2)
@@ -773,7 +773,7 @@ function renderFases(){
   const linhas = atvs.map(a => ({a, b:pBL(a), r:pRe(a)}));
   const vB = linhas.reduce((s,l)=>s+(l.a.vol||0)*l.b,0), vR = linhas.reduce((s,l)=>s+(l.a.vol||0)*Math.min(1,l.r),0), vT = linhas.reduce((s,l)=>s+(l.a.vol||0),0);
   const dif = d => `<span class="tag${d < -0.02 ? " warn" : ""}">${d >= 0 ? "+" : ""}${fN(d*100,2)
-} p.p.</span>`;
+}%</span>`;
   $("#tabFases").innerHTML = `<table class="ciclos"><thead><tr><th>Atividade</th><th>Baseline</th><th>Previsto no dia</th><th>Real no dia</th><th>Diferença</th></tr></thead><tbody>`
     + linhas.map(l => `<tr><td><b>${l.a.rotulo}</b></td><td>${l.a.bl_ini!=null?`${fDataC(l.a.bl_ini)} – ${fDataC(l.a.bl_fim)}`:"—"}</td><td>${fN(l.b*100,2)
 }% · ${fN((l.a.vol||0)*l.b,2)
