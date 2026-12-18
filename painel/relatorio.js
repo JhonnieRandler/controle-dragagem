@@ -145,7 +145,7 @@
   /* ---------- folha ---------- */
   const barra = (r, b, t, alta) => `<div class="rf-barra${alta ? " alta" : ""}"><i style="width:${Math.min(100, r * 100)}%"></i>`
     + (b != null ? `<b class="mk-bl" style="left:${Math.min(100, b * 100)}%"></b>` : "") + (t != null ? `<b class="mk-td" style="left:${Math.min(100, t * 100)}%"></b>` : "") + `</div>`;
-  const desvio = (r, p) => { if (p == null) return ""; const d = (r - p) * 100; return `<span class="${d < -0.005 ? "rf-neg" : "rf-pos"}">${d >= 0 ? "+" : ""}${fN(d, 2)} p.p.</span>`; };
+  const desvio = (r, p) => { if (p == null) return ""; const d = (r - p) * 100; return `<span class="${d < -0.005 ? "rf-neg" : "rf-pos"}">${d >= 0 ? "+" : ""}${fN(d, 2)}%</span>`; };
 
   function render() {
     if ($("#rel").hidden || !S.dados) return;
