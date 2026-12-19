@@ -65,8 +65,8 @@ export async function montar(ses) {
     for (const u of usuarios || []) porEmail.set(u.email, { email: u.email, usuario: u });
     for (const a of acessos) porEmail.set(a.email, { ...(porEmail.get(a.email) || { email: a.email }), acesso: a });
     for (const p of pedidos) if (porEmail.has(p.email)) porEmail.get(p.email).pedido = p;
-    const ordem = { admin: 0, editor: 1, cronograma: 2 };
-    const lista = [...porEmail.values()].sort((a, b) => (ordem[a.acesso?.papel] ?? 3) - (ordem[b.acesso?.papel] ?? 3) || a.email.localeCompare(b.email));
+    const ordem = { admin: 0, editor: 1, gerente: 2, cronograma: 3 };
+    const lista = [...porEmail.values()].sort((a, b) => (ordem[a.acesso?.papel] ?? 4) - (ordem[b.acesso?.papel] ?? 4) || a.email.localeCompare(b.email));
     const nSem = lista.filter((l) => !l.acesso).length;
     tab.innerHTML = (usuarios ? "" : `<p class="aviso">A lista de quem já entrou ainda não pôde ser lida (publique as regras novas do Firestore). Por enquanto aparecem só os e-mails com acesso.</p>`)
       + `<p class="sub">${lista.length} e-mail(s): ${lista.length - nSem} com acesso · ${nSem} só com o Painel.</p>`

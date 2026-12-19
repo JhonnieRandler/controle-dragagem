@@ -34,7 +34,7 @@ async function iniciar() {
   const corpoP = fetch(comV("painel/corpo.html"), { cache: "no-cache" }).then((r) => r.text());
   const vigia = DR.vigiar();                 // tempo real: os dados já chegam pelos ouvintes do Firestore
   const [pub, ses] = await Promise.all([vigia.publico().catch((e) => ({ erro: e })), lerSessao()]);
-  const edicao = ses.papel === "admin" || ses.papel === "editor", verCron = edicao || ses.papel === "cronograma";
+  const edicao = ses.papel === "admin" || ses.papel === "editor", verCron = edicao || ses.papel === "cronograma" || ses.papel === "gerente";
   document.body.dataset.modo = edicao ? "edicao" : verCron ? "cronograma" : "leitura";
   document.body.dataset.admin = ses.papel === "admin" ? "1" : "";
   window.SESSAO = ses;
