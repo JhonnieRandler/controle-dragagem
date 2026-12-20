@@ -36,7 +36,7 @@
     <label>Data do ciclo <select id="fRef"><option value="ini">Início do carregamento</option><option value="fim">Fim do carregamento</option><option value="desc">Despejo</option></select></label>
   </section>
 
-  <nav class="abas" id="abas" data-so="cron"><button data-t="painel" class="on">Painel</button><button data-t="cron">Cronograma</button><button data-t="dados" data-so="edicao">Ciclos e aferição</button><button data-t="atualizar" data-so="edicao">Atualizar dados</button><button data-t="acessos" data-so="admin">Acessos</button></nav>
+  <nav class="abas" id="abas" data-so="cron"><button data-t="painel" class="on">Painel</button><button data-t="cron">Cronograma</button><button data-t="dados" data-so="edicao">Ciclos e aferição</button><button data-t="atualizar" data-so="edicao">Atualizar dados</button></nav>
   <div id="alertas" data-so="edicao"></div>
   <div class="tela" id="telaPainel">
   <section class="kpis" id="kpis"></section>
@@ -240,27 +240,6 @@
     </div>
     <div class="acoes"><button class="btn" id="btnLerCron">Ler e pré-visualizar</button><button class="btn primary" id="btnPubCron" disabled>Publicar cronograma</button></div>
     <div id="resCron" class="resImp"></div>
-  </section>
-  </div>
-<div class="tela" id="telaAcessos" data-so="admin" hidden>
-  <section class="card" style="margin-bottom:14px">
-    <h2>Pedidos de acesso</h2>
-    <div class="sub">Quem entra com a conta Google pode pedir acesso ao Cronograma ou à edição. Aceite (escolhendo o acesso) ou recuse; a pessoa vê a resposta quando abrir o painel.</div>
-    <div id="pedidosTab" style="overflow-x:auto;margin-top:8px"><p class="sub">Carregando…</p></div>
-  </section>
-  <section class="card">
-    <div class="head"><div><h2>Acessos</h2>
-      <div class="sub">Todos os e-mails que já entraram no painel e os cadastrados aqui. O Painel é aberto a todos; aqui você decide quem também vê o Cronograma e quem edita (vê tudo, publica planilhas, lança ciclos e batimetrias). Administradores também gerenciam esta lista.</div></div></div>
-    <form id="fAcesso" class="acoes" style="align-items:flex-end;margin-bottom:12px">
-      <label class="campo">E-mail <input type="email" name="email" required placeholder="conta.google@gmail.com"></label>
-      <label class="campo">Nome <input name="nome" placeholder="opcional"></label>
-      <label class="campo">Acesso <select name="papel"></select></label>
-      <button class="btn primary">Adicionar</button>
-      <span class="sub" style="align-self:center">para liberar alguém que ainda não entrou</span>
-    </form>
-    <div id="acessosTab" style="overflow-x:auto"><p class="sub">Carregando…</p></div>
-    <div class="resImp" id="acessosRes"></div>
-    <p class="nota">Cadastre o e-mail da <b>conta Google</b> da pessoa (Gmail ou conta Google da empresa). Ela entra pelo botão <b>Entrar</b> com essa conta — sem senha nova nem e-mail de confirmação. Com “Só o Painel”, a pessoa volta a ver só o Painel. Quem entrou antes desta versão aparece na lista depois de abrir o painel de novo.</p>
   </section>
   </div>
 </main>

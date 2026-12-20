@@ -45,9 +45,18 @@ const carregarGsi = () => gsi || (gsi = new Promise((ok, erro) => {
 }));
 
 export function montar(ses, { comV = (u) => u } = {}) {
+  // acabamento: a logo volta ao topo; no celular o cabeçalho some ao rolar para baixo e volta ao rolar para cima
+  const marca = document.querySelector("header .marca"), cab = marca?.closest("header");
+  if (marca) {
+    Object.assign(marca, { tabIndex: 0, title: "Voltar ao topo" }); marca.setAttribute("role", "button");
+    const topo = () => scrollTo({ top: 0, behavior: "smooth" });
+    marca.addEventListener("click", topo);
+    marca.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); topo(); } });
+    let y0 = scrollY;
+    addEventListener("scroll", () => { const y = scrollY; if (Math.abs(y - y0) < 6) return; cab.classList.toggle("esconde", y > y0 && y > cab.offsetHeight); y0 = y; }, { passive: true });
+  }
   const el = document.getElementById("conta");
   if (!el) return;
-  if (ses.papel === "admin") import(comV("./acessos.js")).then((m) => m.montar(ses)).catch((e) => console.error(e));
   document.body.insertAdjacentHTML("beforeend", HTML);
   const dlg = document.getElementById("dlgConta"), f = document.getElementById("fConta"), res = document.getElementById("contaRes");
   const btnOk = document.getElementById("btnContaOk"), gBotao = document.getElementById("gBotao"), elsNome = f.querySelectorAll('[data-c="nome"]');
@@ -56,7 +65,7 @@ export function montar(ses, { comV = (u) => u } = {}) {
 
   async function abrirEntrar() {
     document.getElementById("contaTit").textContent = "Entrar";
-    document.getElementById("contaSub").textContent = "Entre com a sua conta Google. O Painel é aberto a todos; o login libera as abas de quem tem acesso (o administrador cadastra o seu e-mail na aba Acessos).";
+    document.getElementById("contaSub").textContent = "Entre com a sua conta Google. O Painel é aberto a todos; o login libera as abas de quem tem acesso (o administrador cadastra o seu e-mail em Acessos, na página de controles).";
     mostrarNome(false); elPed.hidden = true; gBotao.hidden = false; res.textContent = "Carregando o botão do Google…";
     if (!dlg.open) dlg.showModal();
     try {
@@ -78,7 +87,8 @@ export function montar(ses, { comV = (u) => u } = {}) {
 
   function abrirPerfil() {
     document.getElementById("contaTit").textContent = "Sua conta";
-    document.getElementById("contaSub").innerHTML = `${esc(ses.email)}<br>Acesso atual: <b>${esc(ses.papel ? PAPEL_LONGO[ses.papel] : "só o Painel")}</b>`;
+    document.getElementById("contaSub").innerHTML = `${esc(ses.email)}<br>Acesso atual: <b>${esc(ses.papel ? PAPEL_LONGO[ses.papel] : "só o Painel")}</b>`
+      + (ses.papel === "admin" ? `<br><a href="https://jhonnierandler.github.io/controles/#acessos" target="_blank" rel="noopener">Gerenciar acessos (página de controles)</a>` : "");
     mostrarNome(!!ses.papel); gBotao.hidden = true; res.textContent = "";
     f.elements.nome.value = ses.nome || ses.nomeGoogle || "";
     desenharPedido();

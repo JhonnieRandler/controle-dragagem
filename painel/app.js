@@ -1345,7 +1345,7 @@ if (VER_CRON) $("#playF").onclick = () => {
   $("#playF").textContent = "❚❚ Pausar";
   timerF = setInterval(() => { FS.dia++; renderFases(); if (FS.dia >= FS.d1) pararFases(); }, 160);
 }; seg("#mEscopo","mEsc", ()=>{renderMapa(); renderDetalhe();});
-const TELAS = {painel:"#telaPainel", cronograma:"#telaCron", dados:"#telaDados", atualizar:"#telaAtualizar", acessos:"#telaAcessos"};
+const TELAS = {painel:"#telaPainel", cronograma:"#telaCron", dados:"#telaDados", atualizar:"#telaAtualizar"};
 function abrirTela(t){
   if (!VER_CRON) return;                    // leitura: só o Painel
   if (t === "cron") t = "cronograma";
