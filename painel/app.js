@@ -259,6 +259,9 @@ const diasNoBalde = k => { const ini = Math.max(k, S.de, S.janela?.ini ?? S.de);
 function render(){
   if (!S.dados) return;
   $("#fDe").value = fIso(S.de); $("#fAte").value = fIso(S.ate);
+  // resumo do botão Filtros (celular): período, agrupamento e quantos filtros estão ativos
+  const nAtivos = [S.bacia, S.bat, S.cota].filter(Boolean).length + (S.vol === "nom") + (S.ref !== "ini");
+  $("#filtrosResumo").textContent = `${fDataC(S.de)} a ${fDataC(S.ate)} · por ${S.grupo === "mes" ? "mês" : S.grupo}${nAtivos ? ` · ${nAtivos} filtro${nAtivos > 1 ? "s" : ""}` : ""}`;
   const cs = filtrados();
   S.janela = janelaProd(); renderKpis(cs); renderCharts(cs); prepararReplay(); renderMapa(); renderDetalhe(); renderGantt(cs);
   if (VER_CRON) { renderCronograma(); renderFases(); }
@@ -1362,6 +1365,7 @@ function abrirTela(t){
 if (VER_CRON) $("#abas").querySelectorAll("button").forEach(b => b.onclick = () => { abrirTela(b.dataset.t); window.scrollTo({top:0}); });
 window.addEventListener("hashchange", () => abrirTela(location.hash.slice(1)));
 abrirTela(location.hash.slice(1));
+$("#filtrosBtn").onclick = () => { const ab = $("#filtros").classList.toggle("aberto"); $("#filtrosBtn").setAttribute("aria-expanded", ab); };
 $("#fDe").onchange = e => { if (e.target.value) { S.de = iso2s(e.target.value); if (S.de > S.ate) S.ate = S.de; S.replay = null; render(); } };
 $("#fAte").onchange = e => { if (e.target.value) { S.ate = iso2s(e.target.value); if (S.ate < S.de) S.de = S.ate; S.replay = null; render(); } };
 $("#fBacia").onchange = e => { S.bacia = e.target.value; render(); };

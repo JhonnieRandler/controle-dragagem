@@ -418,3 +418,15 @@ button.btn.ic svg{width:16px;height:16px;flex:none}
 
 /* tabelas da aferição rolam dentro do próprio bloco no celular */
 #aferCorpo .grid2>div{min-width:0;overflow-x:auto}
+
+/* celular: filtros recolhidos num botão com o resumo do período; no desktop o botão não aparece */
+.filtros-btn{display:none}
+@media (max-width:700px){
+  .filtros-btn{display:flex;align-items:center;gap:8px;width:100%;margin:0 0 10px;padding:10px 12px;text-align:left;font-size:14px;min-height:44px}
+  .filtros-btn svg{width:16px;height:16px;flex:none}
+  .filtros-btn span{flex:1;min-width:0;color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .filtros-btn .seta{width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);margin:-4px 4px 0 0;transition:transform .2s}
+  .filtros-btn[aria-expanded="true"] .seta{transform:rotate(-135deg);margin-top:4px}
+  .filters:not(.aberto){display:none}
+  .sk-fbtn{border:1px solid var(--line);border-radius:10px;background:var(--card)}
+}

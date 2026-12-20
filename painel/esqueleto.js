@@ -14,6 +14,7 @@
       <div style="display:flex;gap:8px">${b("86px", 30)}${b("60px", 30)}</div>
     </header>
     <main>
+      <div class="filtros-btn sk-fbtn">${b("60%", 14)}</div>
       <section class="filters sk-filtros">${[70, 70, 260, 150, 90, 90, 90, 130, 170].map((w) => `<div>${b("40px", 9)}${b(w + "px", 28, "margin-top:6px;max-width:100%")}</div>`).join("")}</section>
       <section class="kpis">${kpi(true)}${Array.from({ length: 8 }, () => kpi(false)).join("")}</section>
       <section class="card" style="margin-bottom:14px">
