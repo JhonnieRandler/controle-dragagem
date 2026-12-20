@@ -415,3 +415,6 @@ button.btn.ic svg{width:16px;height:16px;flex:none}
   header .contaNome,header .contaPapel{display:none}
   header .contaEu.lnk{padding:3px 5px}
 }
+
+/* tabelas da aferição rolam dentro do próprio bloco no celular */
+#aferCorpo .grid2>div{min-width:0;overflow-x:auto}
