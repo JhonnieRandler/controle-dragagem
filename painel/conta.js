@@ -6,8 +6,8 @@ const MARCA_CONTA = "dragagem.conta";                 // mesma chave em painel/i
 const marcar = (sim) => { try { sim ? localStorage.setItem(MARCA_CONTA, "1") : localStorage.removeItem(MARCA_CONTA); } catch (e) {} };
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 const fb = () => import("../firebase/conta.js");
-const NOME_PAPEL = { admin: "administrador", gestao: "gestão", campo: "campo" };
-const PAPEL_LONGO = { admin: "Administrador (edita tudo e gerencia acessos)", gestao: "Gestão (vê tudo, inclusive a tendência e o planejamento, sem editar)", campo: "Campo (lança apontamentos, interferências e a armação)" };
+const NOME_PAPEL = { admin: "administrador", gestao: "gestão", campo: "campo", fiscal: "fiscal" };
+const PAPEL_LONGO = { admin: "Administrador (edita tudo e gerencia acessos)", gestao: "Gestão (vê tudo, inclusive a tendência e o planejamento, sem editar)", campo: "Campo (lança o que estiver marcado: estacas e/ou armação)", fiscal: "Fiscal (vê o executado e as medidas, sem planejamento nem texto interno)" };
 const LEGADO = { editor: "admin", cronograma: "gestao", gerente: "gestao", producao: "campo" };   // pedidos antigos
 const longo = (p) => PAPEL_LONGO[LEGADO[p] || p] || p;
 const PEDIVEIS = ["campo", "gestao", "admin"];   // os perfis não são uma escada: o pedido troca o acesso atual
