@@ -163,7 +163,7 @@ export async function lerRestrito({ cronograma = false, afericao = false } = {})
 export async function lerDragagem({ completo = false } = {}) {
   const p = await lerPublico();
   if (!p.principal || !completo) return { ...p, afericao: null, atividades: [] };
-  return { ...p, ...(await lerRestrito({ cronograma: true, afericao: true })) };
+  return { ...p, ...(await lerRestrito({ cronograma: true })) };
 }
 
 /** Leitura em tempo real. publico()/restrito() resolvem com os dados na primeira resposta do servidor
@@ -223,31 +223,6 @@ export function aplicarNoPainel(d, completo) {
 const nomeDoc = (c) => String(c.numero).padStart(4, "0");
 
 /** Ciclos lançados/editados à mão no painel (fonte "manual"), por número. */
-export async function ciclosManuais() {
-  const docs = await lerColecao(ID, "ciclos", "numero");
-  return new Map(docs.filter((d) => d.fonte === "manual").map(({ _id, ...d }) => [d.numero, d]));
-}
-
-/** Publica os ciclos carregados no painel ({linhas, meta}): substitui a coleção inteira.
-    Ciclos lançados à mão no painel (fonte "manual") são mantidos — a edição manual prevalece sobre a planilha. */
-export async function publicarCiclos(dataset) {
-  const manuais = await ciclosManuais();
-  const doPainel = ciclosDeLinhas(dataset.linhas, dataset.meta), cfg = cfgDeLinhas(dataset.linhas), m = dataset.meta || {};
-  const nums = new Set(doPainel.map((c) => c.numero));
-  const ciclos = [...doPainel.map((c) => manuais.get(c.numero) || c), ...[...manuais.values()].filter((c) => !nums.has(c.numero))];
-  if (!ciclos.length) throw new Error("nenhum ciclo para publicar");
-  const r = await substituirColecao(ID, "ciclos", ciclos, nomeDoc);
-  r.mantidos = manuais.size;
-  await gravarDoc(ID, "registros", "afericao", { divergencias: m.divergencias || [], aferidos_ate: m.aferidos_ate ?? null, atualizado_em: serverTimestamp() });
-  const fontes = m.fontes || {};
-  await atualizarControle(ID, {
-    ...INFO, config: cfg,
-    ciclos: { total: ciclos.length, aferidos_ate: m.aferidos_ate ?? null, fontes, gerado_em: m.modificado || null, publicado_em: serverTimestamp() },
-  });
-  await registrarPublicacao(ID, { tipo: "ciclos", quantidade: ciclos.length, removidos: r.removidos, arquivos: Object.values(fontes).filter(Boolean) });
-  return { ...r, total: ciclos.length };
-}
-
 /** Publica o cronograma (formato window.CRONOGRAMA) e o resumo usado pela página de leitura. */
 export async function publicarCronograma(cr) {
   if (!cr?.atividades?.length) throw new Error("cronograma vazio");

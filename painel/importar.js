@@ -1,12 +1,10 @@
 "use strict";
-/* Aba "Atualizar dados" (só secret.html): lê as planilhas no navegador, mostra a prévia no painel e
-   publica no Firebase (window.FB, de firebase/dragagem.js).
-   - Ciclos: mesma regra do consolidar_dados.py — o AFERIDO (apontador, conferido com os RDOs) prevalece;
-     a PRODUÇÃO só preenche lacunas; o Controle de Dragagem traz a batimetria (fator de ajuste).
+/* Aba "Atualizar dados" (editores): lê as planilhas no navegador e publica no Firebase (window.FB, de firebase/dragagem.js).
+   - Ciclos: planilha no formato do modelo (um ciclo por linha); cada ciclo novo ou alterado é gravado como no formulário.
    - Cronograma: datas, pesos e curvas vêm do P6 publicado pelo Painel Gerencial (cronograma comum); aqui só entra a
      memória de avanço (aba "Dragagem": volumes previstos e apropriação). Zonas: critério de 02/12/2026. */
 
-const IMP = { ciclos: null, cron: null, arquivosCiclos: [] };
+const IMP = { ciclos: null, cron: null };
 
 /* ---------- utilidades de planilha ---------- */
 async function abrirXlsx(input) {
@@ -19,123 +17,6 @@ function linhasDe(ws) {
   if (!ws || !ws["!ref"]) return [];
   const r = XLSX.utils.decode_range(ws["!ref"]); r.s = { r: 0, c: 0 }; ws["!ref"] = XLSX.utils.encode_range(r);
   return XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null, blankrows: true });
-}
-const comentario = (ws, r, c) => { const cel = ws[XLSX.utils.encode_cell({ r, c })]; return cel && cel.c && cel.c.length ? cel.c.map((x) => x.t || "").join("\n").trim() : null; };
-const txtValor = (v) => (typeof v === "number" && v > 30000 ? `${fIso(Math.floor(v))} ${fHora(v)}:00` : v == null ? null : String(v));
-
-/* ---------- ciclos (porte do consolidar_dados.py) ---------- */
-const CAMPOS = ["bacia", "quad", "cota", "bat", "ini", "fim", "sai", "des", "ret", "vol"];
-const CAMPOS_DH = new Set(["ini", "fim", "sai", "des", "ret"]);
-const NOMES = { bacia: "Bacia", quad: "Quadrantes", cota: "Cota", bat: "Batelão", ini: "Início carga", fim: "Fim carga", sai: "Saída", des: "Despejo", ret: "Retorno", vol: "Volume" };
-const hora = (v) => {
-  if (v == null || v === "") return null;
-  if (typeof v === "number") return Math.round((v % 1) * 1440) % 1440;
-  const m = String(v).match(/(\d{1,2}):(\d{2})/); return m ? +m[1] * 60 + +m[2] : null;
-};
-const dataS = (v) => {
-  if (v == null || v === "") return null;
-  if (typeof v === "number") return v > 30000 ? Math.floor(v) : null;
-  const m = String(v).match(/(\d{1,2})\/+(\d{1,2})\/+(\d{4})/); return m ? d2s(+m[3], +m[2], +m[1]) : null;
-};
-const dth = (d, h) => (d == null || h == null ? null : d * 1440 + h);           // minutos desde o serial 0
-const fmtDH = (m) => `${fDataC(Math.floor(m / 1440))} ${fHora((m % 1440) / 1440)}`;
-function normQuad(q) {
-  if (q == null) return null;
-  return String(q).trim().split(/[\/;,\-–]/).filter((p) => p.trim()).map((p) => p.trim().toUpperCase().replace(/ /g, ""))
-    .map((p) => { const m = p.match(/^([A-Z])(\d{1,2})$/); return m && !(m[1] === "N" && +m[2] >= 1 && +m[2] <= 65) ? m[2] + m[1] : p; }).join("/");   // N1-N65 (malha N: platô -12 Norte e área nova da R03) não inverte
-}
-const quadOk = (q) => !!q && q.split("/").every((p) => /^(\d{1,2}[A-Z]|N\d{1,2})$/.test(p));
-
-function lerCiclos(wb) {
-  const ws = wb.Sheets["DRAGAGEM"];
-  if (!ws) throw new Error('aba "DRAGAGEM" não encontrada');
-  const L = linhasDe(ws), cic = {};
-  for (let r = 5; r < L.length; r++) {
-    const row = L[r] || [], g = (c) => row[c - 1] ?? null;
-    const b = g(2);
-    if (typeof g(6) !== "number" || typeof b !== "string" || /ciclos/i.test(b)) continue;
-    const n = Math.trunc(g(6)), sai = dth(dataS(g(12)), hora(g(13)));
-    let des = null;
-    if (sai != null && hora(g(14)) != null) { des = Math.floor(sai / 1440) * 1440 + hora(g(14)); if (des < sai) des += 1440; }
-    const coment = []; for (let c = 2; c <= 19; c++) { const t = comentario(ws, r, c - 1); if (t) coment.push(t); }
-    const bat = String(g(5) ?? "").trim().toUpperCase();
-    cic[n] = {
-      bacia: b.trim().toUpperCase().replace(/\s*\/\s*/g, "/"), quad: normQuad(g(3)), quad_txt: g(3) == null ? null : String(g(3)),
-      cota: g(4), bat: bat || null, ini: dth(dataS(g(7)), hora(g(8))), fim: dth(dataS(g(9)), hora(g(10))), sai, des,
-      ret: dth(dataS(g(15)), hora(g(16))), vol: typeof g(19) === "number" ? g(19) : null, coment,
-    };
-  }
-  return cic;
-}
-function lerObsRdo(wb) {
-  const ws = wb.Sheets["RDO CONSOLIDADO"], obs = {};
-  if (!ws) return obs;
-  linhasDe(ws).slice(2).forEach((r) => { if (r && typeof r[0] === "number") obs[Math.trunc(r[0])] = { rdo: txtValor(r[1]), obs: txtValor(r[13] ?? null) }; });
-  return obs;
-}
-function lerCfg(wb) {
-  const cfg = { batimetria: null, acumulado: null, rotulos: ["Resultado Batimetria:", "Acumulado:"] };
-  if (!wb) return cfg;
-  linhasDe(wb.Sheets[wb.SheetNames[0]]).slice(0, 8).forEach((row) => (row || []).slice(0, -1).forEach((v, i) => {
-    if (typeof v !== "string") return;
-    if (v.toLowerCase().includes("batimetria")) { cfg.batimetria = row[i + 1]; cfg.rotulos[0] = v; }
-    if (v.toLowerCase().startsWith("acumulado")) { cfg.acumulado = row[i + 1]; cfg.rotulos[1] = v; }
-  }));
-  return cfg;
-}
-const igual = (k, a, b) => (CAMPOS_DH.has(k) ? Math.abs(a - b) < 1 : a === b);
-const fmtV = (k, v) => (CAMPOS_DH.has(k) ? fmtDH(v) : v);
-
-function consolidar(af, pr, ctl) {
-  const A = lerCiclos(af.wb), P = lerCiclos(pr.wb), obs = lerObsRdo(af.wb);
-  let cfg = lerCfg(ctl && ctl.wb);
-  if (!(cfg.batimetria && cfg.acumulado) && S.dados?.cfg?.batimetria) {          // sem controle: mantém o publicado
-    const c = S.dados.cfg;
-    cfg = { batimetria: c.batimetria, acumulado: c.acumulado, rotulos: [c.batRot ? c.batRot + ":" : "Resultado Batimetria:", c.acuRot ? c.acuRot + ":" : "Acumulado:"] };
-  }
-  const fator = cfg.batimetria && cfg.acumulado ? cfg.batimetria / cfg.acumulado : null;
-  const linhas = Array.from({ length: 5 }, () => Array(28).fill(null));
-  linhas[1][1] = "CICLO DA DRAGAGEM - CONSOLIDADO (aferido + produção)";
-  if (fator) { linhas[1][26] = cfg.rotulos[0]; linhas[1][27] = cfg.batimetria; linhas[2][26] = cfg.rotulos[1]; linhas[2][27] = cfg.acumulado; linhas[3][26] = "Fator de ajuste:"; linhas[3][27] = fator; }
-  ["BACIA", "QUADRANTE", "ELEV.", "NOME", "NÚMERO", "DATA", "HORÁRIO", "DATA", "HORÁRIO", "TEMPO", "DATA", "HORÁRIO", "HORÁRIO", "DATA", "HORÁRIO", "TEMPO", "TEMPO", "(M3)", "(M3)"].forEach((t, i) => (linhas[4][i + 1] = t));
-  const metaC = {}, difs = [];
-  const nums = [...new Set([...Object.keys(A), ...Object.keys(P)].map(Number))].sort((a, b) => a - b);
-  for (const n of nums) {
-    const ca = A[n], cp = P[n], m = {}, origem = {};
-    for (const k of CAMPOS) {
-      const va = ca ? ca[k] : null, vp = cp ? cp[k] : null;
-      if (k === "quad" && va && !quadOk(va) && quadOk(vp)) { m[k] = vp; origem[k] = "producao"; }   // aferido ilegível
-      else if (va != null) { m[k] = va; origem[k] = "aferido"; }
-      else if (vp != null) { m[k] = vp; origem[k] = "producao"; }
-      else { m[k] = null; origem[k] = null; }
-      if (ca && cp && va != null && vp != null && !igual(k, va, vp)) {
-        const d = { ciclo: n, campo: NOMES[k], producao: fmtV(k, vp), aferido: fmtV(k, va) };
-        if (CAMPOS_DH.has(k)) d.min = Math.round(vp - va);
-        difs.push(d);
-      }
-    }
-    const usados = new Set(Object.values(origem).filter(Boolean));
-    const fonte = usados.size === 1 && usados.has("aferido") ? "aferido" : usados.size === 1 && usados.has("producao") ? "producao" : "misto";
-    const preenchidos = ca ? Object.entries(origem).filter(([, o]) => o === "producao").map(([k]) => NOMES[k]) : [];
-    const notas = [];
-    if (ca && ca.quad && !quadOk(ca.quad)) notas.push(`Quadrante no aferido: '${ca.quad_txt}' — usado o da produção (${m.quad})`);
-    if (preenchidos.length) notas.push("Preenchido com a produção (não aferido): " + preenchidos.join(", "));
-    if (!ca) notas.push("Ciclo posterior à aferição — dados só da produção");
-    const o = obs[n] || {};
-    metaC[n] = { fonte, rdo: o.rdo ?? null, obs: o.obs ?? null, notas, correcoes: ca ? ca.coment : [] };
-    const dia = (x) => (x == null ? null : Math.floor(x / 1440)), fr = (x) => (x == null ? null : (x % 1440) / 1440);
-    linhas.push([null, m.bacia, m.quad, m.cota, m.bat, n, dia(m.ini), fr(m.ini), dia(m.fim), fr(m.fim), null,
-      dia(m.sai), fr(m.sai), fr(m.des), dia(m.ret), fr(m.ret), null, null, m.vol, m.vol && fator ? m.vol * fator : null]);
-  }
-  const agora = new Date();
-  const meta = {
-    arquivo: "Consolidado: aferido (apontador) + produção",
-    fontes: { aferido: af.nome, producao: pr.nome, controle: ctl ? ctl.nome : null },
-    modificado: agora.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }).replace(",", ""),
-    gerado_ms: agora.getTime(), ciclos: metaC, divergencias: difs,
-    aferidos_ate: Object.keys(A).length ? Math.max(...Object.keys(A).map(Number)) : null,
-  };
-  return { linhas, meta };
 }
 
 /* ---------- cronograma: memória de avanço sobre o cronograma em uso ---------- */
@@ -150,7 +31,7 @@ function comMemoria(cr, mem) {
   const atividades = cr.atividades.map((a) => ({ ...a })), ativ = Object.fromEntries(atividades.map((a) => [a.id, a]));
   aplicarMemoria(ativ, mem);
   const { p6Novo, ...resto } = cr;
-  return { ...resto, memoria: mem.nome, atividades };
+  return { ...resto, atividades };
 }
 /* ---------- interface ---------- */
 const msg = (el, html, tipo = "") => { $(el).innerHTML = tipo ? `<span class="${tipo}">${html}</span>` : html; };
@@ -158,63 +39,140 @@ const fq = (t) => { const d = t && t.toDate ? t.toDate() : null; return d ? d.to
 
 function statusFirebase() {
   const p = FB.principal, pc = p?.ciclos, pr = p?.cronograma;
-  const local = FB.origem !== "firebase";
-  $("#fbStatus").innerHTML = (FB.erro ? `<span class="erro">Não foi possível ler o Firebase: ${esc(FB.erro.message)}</span><br>` : "")
-    + (local ? `Os dados exibidos vêm dos <b>arquivos locais</b> (dados_dragagem.js). Use <b>Publicar</b> abaixo para gravá-los no Firebase.<br>` : "")
-    + `Ciclos no Firebase: ${pc ? `<b>${pc.total}</b> · publicados em ${fq(pc.publicado_em)} · fontes: ${esc(Object.values(pc.fontes || {}).filter(Boolean).join(", "))}` : "nenhum"}<br>`
-    + `Cronograma no Firebase: ${pr ? `status ${pr.data_status ? fData(FB.isoSerial(pr.data_status)) : "—"} · publicado em ${fq(pr.publicado_em)} · ${esc([pr.fonte, pr.memoria].filter(Boolean).join(" + "))}` : "nenhum"}`
-    + (window.CRONOGRAMA?.p6Novo ? `<br><span class="ok">Em uso: P6 de ${fData(window.CRONOGRAMA.data_status)} publicado pelo Painel Gerencial (datas e pesos). Clique em <b>Publicar cronograma</b> para atualizar também a página pública.</span>` : "")
-    + `<br><span class="sub">Banco: Cloud Firestore (default) · projeto otws-csd · caminho controles/dragagem</span>`;
-  $("#btnPubCiclos").disabled = !(IMP.ciclos || (local && window.DRAGAGEM_PADRAO));
+  $("#fbStatus").innerHTML = (FB.erro ? `<span class="erro">Não foi possível ler os dados publicados: ${esc(FB.erro.message)}</span><br>` : "")
+    + `Ciclos publicados: ${pc ? `<b>${pc.total}</b> · última alteração em ${fq(pc.publicado_em)}` : "nenhum"}<br>`
+    + `Cronograma: ${pr ? `status ${pr.data_status ? fData(FB.isoSerial(pr.data_status)) : "—"} · publicado em ${fq(pr.publicado_em)}` : "nenhum"}`
+    + (window.CRONOGRAMA?.p6Novo ? `<br><span class="ok">Há um P6 mais novo (${fData(window.CRONOGRAMA.data_status)}) publicado pelo Painel Gerencial. Clique em <b>Publicar cronograma</b> para atualizar também a página pública.</span>` : "");
+  $("#btnPubCiclos").disabled = !IMP.ciclos?.mudancas.length;
   // sem arquivo novo, publica o cronograma em uso se ainda não houver um, ou se o P6 do Painel Gerencial for mais novo
   $("#btnPubCron").disabled = !(IMP.cron || ((!pr || window.CRONOGRAMA?.p6Novo) && window.CRONOGRAMA));
 }
 
-function diferencas(novo) {
-  const atual = window.DRAGAGEM_PADRAO ? FB.ciclosDeLinhas(window.DRAGAGEM_PADRAO.linhas, window.DRAGAGEM_PADRAO.meta) : [];
-  const nv = FB.ciclosDeLinhas(novo.linhas, novo.meta), mA = new Map(atual.map((c) => [c.numero, c]));
-  const chave = (c) => JSON.stringify([c.bacia, c.quadrantes, c.cota, c.batelao, c.inicio_carga, c.fim_carga, c.saida, c.despejo, c.retorno, c.volume]);
-  let novos = 0, alterados = 0;
-  nv.forEach((c) => { const a = mA.get(c.numero); if (!a) novos++; else if (chave(a) !== chave(c)) alterados++; });
-  const removidos = atual.filter((c) => !nv.some((x) => x.numero === c.numero)).length;
-  return { total: nv.length, novos, alterados, removidos };
+/* ---------- ciclos: modelo para baixar e importação (um ciclo por linha) ---------- */
+const COLS_IMP = [["numero", "Ciclo"], ["batelao", "Batelão"], ["rdo", "RDO"], ["quadrantes", "Quadrantes"], ["cota", "Cota (m)"],
+  ["inicio_carga", "Início do carregamento"], ["fim_carga", "Fim do carregamento"], ["saida", "Saída para despejo"],
+  ["despejo", "Despejo"], ["retorno", "Retorno"], ["volume", "Volume (m³)"], ["obs_rdo", "Observações"]];
+const HORAS_IMP = new Set(HORAS_CIC.map(([k]) => k));
+const semAcento = (t) => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\(.*?\)/g, "").trim();
+const CHAVE_COL = Object.fromEntries(COLS_IMP.map(([k, n]) => [semAcento(n), k]));
+
+$("#btnModelo").onclick = () => {
+  const ciclos = [...S.dados.ciclos].sort((a, b) => a.n - b.n).map(docDoCiclo);
+  const ws = XLSX.utils.aoa_to_sheet([COLS_IMP.map(([, n]) => n),
+    ...ciclos.map((d) => COLS_IMP.map(([k]) => (HORAS_IMP.has(k) ? isoS(d[k]) : d[k]) ?? null))]);
+  // horários como data/hora do Excel (número de série), para editar e filtrar na planilha
+  for (let r = 1; r <= ciclos.length; r++) COLS_IMP.forEach(([k], c) => {
+    const cel = ws[XLSX.utils.encode_cell({ r, c })]; if (cel && HORAS_IMP.has(k)) cel.z = "dd/mm/yyyy hh:mm";
+  });
+  ws["!cols"] = COLS_IMP.map(([k]) => ({ wch: HORAS_IMP.has(k) ? 17 : k === "obs_rdo" ? 60 : 12 }));
+  const ajuda = XLSX.utils.aoa_to_sheet([["Como preencher"], ["Um ciclo por linha. Não mude os títulos da primeira linha da aba Ciclos."],
+    ["Datas e horas no formato dd/mm/aaaa hh:mm."], ["Quadrantes separados por \"/\" (ex.: 12A/15C ou N26)."],
+    ["Ciclo novo: Ciclo, Batelão e Início do carregamento são obrigatórios."],
+    ["Ciclo existente: só mudam os campos preenchidos que forem diferentes; célula vazia não apaga nada."]]);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Ciclos"); XLSX.utils.book_append_sheet(wb, ajuda, "Como preencher");
+  XLSX.writeFile(wb, "modelo_ciclos_dragagem.xlsx");
+};
+
+/** valor da célula de data/hora -> "AAAA-MM-DDTHH:MM" (aceita data do Excel, dd/mm/aaaa hh:mm e AAAA-MM-DD hh:mm) */
+function dhCelula(v) {
+  if (typeof v === "number") return sIso(v);
+  const t = String(v).trim();
+  let m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T]+(\d{1,2}):(\d{2}))?/);
+  if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}T${(m[4] || "0").padStart(2, "0")}:${m[5] || "00"}`;
+  m = t.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T]+(\d{1,2}):(\d{2}))?/);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}T${(m[4] || "0").padStart(2, "0")}:${m[5] || "00"}`;
+  throw new Error(`data/hora "${t}" não reconhecida`);
+}
+const numCelula = (v) => { const x = typeof v === "number" ? v : +String(v).replace(/\./g, "").replace(",", "."); if (isNaN(x)) throw new Error(`"${v}" não é número`); return x; };
+
+/** lê a planilha e compara com os ciclos carregados: [{numero, novo, doc, alterados, erros}] */
+function lerPlanilhaCiclos(wb) {
+  const ws = wb.Sheets["Ciclos"] || wb.Sheets[wb.SheetNames[0]], L = linhasDe(ws);
+  const iCab = L.findIndex((r) => (r || []).some((v) => semAcento(v) === "ciclo"));
+  if (iCab < 0) throw new Error('não achei a linha de títulos (coluna "Ciclo"); use o modelo');
+  const cols = L[iCab].map((v) => CHAVE_COL[semAcento(v)] || null);
+  if (!cols.includes("numero")) throw new Error('coluna "Ciclo" não encontrada');
+  const atuais = new Map(S.dados.ciclos.map((c) => [c.n, docDoCiclo(c)])), vistos = new Set(), out = [];
+  L.slice(iCab + 1).forEach((r, i) => {
+    if (!r || r.every((v) => v == null || v === "")) return;
+    const erros = [], avisos = [], cel = {};
+    cols.forEach((k, j) => { const v = r[j]; if (k && v != null && String(v).trim() !== "") cel[k] = v; });
+    const numero = cel.numero != null ? +cel.numero : NaN;
+    if (!(Number.isInteger(numero) && numero > 0)) return out.push({ linha: iCab + i + 2, numero: cel.numero ?? "—", erros: ["número do ciclo inválido"], alterados: [] });
+    if (vistos.has(numero)) erros.push("ciclo repetido na planilha"); vistos.add(numero);
+    const base = atuais.get(numero), doc = { ...(base || { numero, notas: [], correcoes: [] }) };
+    for (const [k, v] of Object.entries(cel)) {
+      if (k === "numero") continue;
+      try {
+        if (HORAS_IMP.has(k)) doc[k] = dhCelula(v);
+        else if (k === "cota" || k === "volume") doc[k] = numCelula(v);
+        else if (k === "batelao") doc[k] = String(v).toUpperCase().replace(/\s+/g, "");
+        else if (k === "quadrantes") {
+          const q = lerQuadrantes(String(v)), mesmo = base && q.lista.join("/") === lerQuadrantes(base.quadrantes).lista.join("/");
+          doc[k] = mesmo ? base.quadrantes : q.erros.length ? String(v).trim() : q.lista.join("/");   // nome antigo do mesmo quadrante não conta como mudança
+          const fora = [...q.erros, ...q.lista.filter((x) => window.MAPA_BASE?.malha && !window.MAPA_BASE.malha[x])];
+          if (fora.length) avisos.push(`quadrante fora da malha: ${fora.join(", ")}`);
+        }
+        else doc[k] = String(v).trim();
+      } catch (e) { erros.push(`${NOME_CIC[k]}: ${e.message}`); }
+    }
+    doc.bacia = baciaDosQuadrantes(doc.quadrantes) ?? doc.bacia ?? null;
+    const alterados = base ? CAMPOS_CIC.filter((k) => String(base[k] ?? "") !== String(doc[k] ?? "")).map((k) => NOME_CIC[k]) : ["novo ciclo"];
+    if (alterados.length) {                           // linha sem mudança não é conferida de novo
+      if (!doc.batelao) erros.push("informe o batelão");
+      if (!doc.inicio_carga) erros.push("informe o início do carregamento");
+      let ant = null;                                 // cada etapa depois da anterior
+      HORAS_CIC.forEach(([k, nome]) => { const v = isoS(doc[k]); if (v == null) return;
+        if (ant && v < ant.v) erros.push(`${nome} antes de ${ant.nome.toLowerCase()}`); ant = { v, nome }; });
+    }
+    out.push({ linha: iCab + i + 2, numero, novo: !base, doc, alterados, erros, avisos: alterados.length ? avisos : [] });
+  });
+  return out;
 }
 
-/** ciclos lançados à mão no painel: a publicação da planilha não os sobrescreve */
-async function avisoManuais() {
+$("#btnLerCiclos").onclick = async () => {
   try {
-    const m = await FB.ciclosManuais();
-    return m.size ? `<br><span class="tag warn">atenção</span> ${m.size} ciclo(s) lançado(s) no painel (${[...m.keys()].join(", ")}) serão mantidos como estão — a edição manual prevalece sobre a planilha.` : "";
-  } catch (e) { return ""; }
-}
-
-$("#btnConsolidar").onclick = async () => {
-  try {
-    const [af, pr, ctl] = await Promise.all([abrirXlsx($("#arqAferido")), abrirXlsx($("#arqProducao")), abrirXlsx($("#arqControle"))]);
-    if (!af || !pr) return msg("#resCiclos", "Escolha as planilhas do aferido e da produção.", "erro");
-    const ds = consolidar(af, pr, ctl), d = diferencas(ds);
-    IMP.ciclos = ds;
-    const cont = { aferido: 0, misto: 0, producao: 0 }; Object.values(ds.meta.ciclos).forEach((v) => cont[v.fonte]++);
-    S.replay = null; carregarLinhas(ds.linhas, `PRÉ-VISUALIZAÇÃO (não publicada) · ${af.nome} + ${pr.nome}`, ds.meta);
-    msg("#resCiclos", `<span class="ok">${d.total} ciclos consolidados</span> (${cont.aferido} aferidos, ${cont.misto} mistos, ${cont.producao} só produção) · `
-      + `${ds.meta.divergencias.length} divergências · em relação ao que está carregado: <b>${d.novos}</b> novos, <b>${d.alterados}</b> alterados, <b>${d.removidos}</b> removidos.`
-      + `<br>O painel já mostra a prévia (abas Painel e Ciclos e aferição). Confira e clique em <b>Publicar ciclos</b>.`
-      + await avisoManuais());
+    const arq = await abrirXlsx($("#arqCiclos"));
+    if (!arq) return msg("#resCiclos", "Escolha a planilha de ciclos.", "erro");
+    const lidos = lerPlanilhaCiclos(arq.wb);
+    const erros = lidos.filter((l) => l.erros.length), mudancas = lidos.filter((l) => !l.erros.length && l.alterados.length);
+    IMP.ciclos = { mudancas };
+    const lin = [...erros, ...mudancas].sort((a, b) => a.linha - b.linha).map((l) => `<tr><td>${esc(l.numero)}</td>`
+      + (l.erros.length ? `<td><span class="tag warn">erro</span></td><td>linha ${l.linha}: ${esc(l.erros.join("; "))}</td>`
+        : `<td><span class="tag">${l.novo ? "novo" : "alterado"}</span></td><td>${esc(l.alterados.join(", "))}`
+          + (l.avisos.length ? ` <span class="tag warn">confira</span> ${esc(l.avisos.join("; "))}` : "") + `</td>`) + `</tr>`).join("");
+    msg("#resCiclos", `<span class="ok">${lidos.length} ciclos lidos</span> · <b>${mudancas.filter((l) => l.novo).length}</b> novos, `
+      + `<b>${mudancas.filter((l) => !l.novo).length}</b> alterados, <b>${lidos.length - mudancas.length - erros.length}</b> sem mudança`
+      + (erros.length ? `, <span class="erro">${erros.length} com erro (não serão publicados)</span>` : "")
+      + (lin ? `<div class="tbl" style="margin-top:8px;max-height:320px"><table class="ciclos"><tr><th>Ciclo</th><th>Situação</th><th>O que muda</th></tr>${lin}</table></div>` : "")
+      + (mudancas.length ? `Confira e clique em <b>Publicar ciclos</b>.` : ""));
     statusFirebase();
-  } catch (e) { console.error(e); msg("#resCiclos", "Erro ao ler as planilhas: " + esc(e.message), "erro"); }
+  } catch (e) { console.error(e); IMP.ciclos = null; msg("#resCiclos", "Erro ao ler a planilha: " + esc(e.message), "erro"); statusFirebase(); }
 };
 
 $("#btnPubCiclos").onclick = async () => {
-  const ds = IMP.ciclos || window.DRAGAGEM_PADRAO;
-  if (!ds) return;
-  const b = $("#btnPubCiclos"); b.disabled = true; msg("#resCiclos", "Publicando…");
+  const ls = IMP.ciclos?.mudancas || [];
+  if (!ls.length) return;
+  const b = $("#btnPubCiclos"); b.disabled = true;
+  const agora = new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+  let ok = 0;
   try {
-    const r = await FB.publicarCiclos(ds);
+    // shortcut: grava um ciclo por vez (como o formulário); para centenas de ciclos, trocar por gravação em lote
+    for (const l of ls) {
+      msg("#resCiclos", `Publicando ${ok + 1} de ${ls.length}…`);
+      const notas = (l.doc.notas || []).filter((x) => !/no painel em|importado em/i.test(x));
+      notas.push(`Importado em ${agora}` + (l.doc.rdo ? ` (RDO ${l.doc.rdo})` : ""));
+      await FB.salvarCiclo({ ...l.doc, volume_ajustado: null, notas, correcoes: l.doc.correcoes || [] }, l.alterados);
+      ok++;
+    }
     IMP.ciclos = null;
-    await recarregarDoFirebase();          // relê do Firebase (inclui os ciclos lançados à mão, que foram mantidos)
-    msg("#resCiclos", `Publicado: ${r.gravados} ciclos gravados${r.removidos ? `, ${r.removidos} removidos` : ""}`
-      + (r.mantidos ? ` · ${r.mantidos} ciclo(s) lançado(s) no painel mantido(s)` : "") + ".", "ok");
-  } catch (e) { console.error(e); msg("#resCiclos", "Falha ao publicar: " + esc(e.message) + (/permission/i.test(e.message) ? " — confira as regras do Firestore (firebase/firestore.rules)." : ""), "erro"); }
+    await recarregarDoFirebase();
+    msg("#resCiclos", `Publicado: ${ok} ciclo(s).`, "ok");
+  } catch (e) {
+    console.error(e);
+    msg("#resCiclos", `Falha depois de ${ok} ciclo(s): ` + esc(e.message) + (/permission/i.test(e.message) ? " — confira as regras do Firestore." : ""), "erro");
+  }
   statusFirebase();
 };
 

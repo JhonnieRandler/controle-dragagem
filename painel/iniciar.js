@@ -4,7 +4,7 @@
         leitura     qualquer um (sem login ou sem acesso): só o Painel
         cronograma  Painel + aba Cronograma
         edicao      tudo (editor e admin; admin também vê a aba Acessos)
-      e só então baixa a parte restrita (cronograma / aferição) e o código de edição;
+      e só então baixa a parte restrita (cronograma) e o código de edição;
    3. injeta o corpo (painel/corpo.html), carrega painel/app.js e os extras do modo.
    O modo só decide o que aparece: as regras do Firestore recusam no servidor qualquer leitura ou
    gravação sem o papel certo, mesmo que alguém altere a página pelo "inspecionar". */
@@ -41,7 +41,7 @@ async function iniciar() {
 
   let d = null, erro = pub.erro || null;
   if (!erro && pub.principal && (verCron || edicao)) {
-    try { d = await vigia.restrito({ cronograma: verCron, afericao: edicao }); }
+    try { d = await vigia.restrito({ cronograma: verCron }); }
     catch (e) { erro = e; console.warn("Firebase (parte restrita):", e); d = { ...pub, afericao: null, atividades: [] }; }
   } else if (!erro) d = { ...pub, afericao: null, atividades: [] };
 
@@ -51,8 +51,7 @@ async function iniciar() {
     // reserva local: só os ciclos (o cronograma não fica em arquivo público)
     try { await script("dados_dragagem.js"); } catch (e) { /* sem arquivo local */ }
     if (window.DRAGAGEM_PADRAO)
-      window.FONTE_DADOS = `Arquivos locais — ${erro ? "Firebase indisponível" : "nada publicado no Firebase ainda"}`
-        + ` · gerado em ${window.DRAGAGEM_PADRAO.meta?.modificado || "?"}`;
+      window.FONTE_DADOS = `Dados de reserva — ${erro ? "servidor indisponível" : "nada publicado ainda"}`;
   }
   if (edicao) {
     window.FB = { ...DR, origem: doFirebase ? "firebase" : "local", erro, principal: d?.principal || null };

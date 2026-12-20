@@ -265,13 +265,13 @@ function render(){
   const cs = filtrados();
   S.janela = janelaProd(); renderKpis(cs); renderCharts(cs); prepararReplay(); renderMapa(); renderDetalhe(); renderGantt(cs);
   if (VER_CRON) { renderCronograma(); renderFases(); }
-  if (EDICAO) { renderAlertas(); renderBatimetrias(); renderAfericao(); renderTabela(cs); }
+  if (EDICAO) { renderAlertas(); renderBatimetrias(); renderTabela(cs); }
 }
 
 function renderAlertas(){
   const cs = S.dados.ciclos.filter(c => c.avisos.length);
-  $("#alertas").innerHTML = cs.length ? `<details class="alertas"><summary>⚠ ${cs.length} ciclo(s) com dados a conferir na planilha</summary>
-    <ul style="margin:6px 0 0;padding-left:18px">${cs.map(c => `<li>Ciclo ${c.n} (linha ${c.linha}): ${c.avisos.join("; ")}</li>`).join("")}</ul></details>` : "";
+  $("#alertas").innerHTML = cs.length ? `<details class="alertas"><summary>⚠ ${cs.length} ciclo(s) com dados a conferir</summary>
+    <ul style="margin:6px 0 0;padding-left:18px">${cs.map(c => `<li>Ciclo ${c.n}: ${c.avisos.join("; ")}</li>`).join("")}</ul></details>` : "";
 }
 
 function media(a){ a = a.filter(v => v != null && !isNaN(v)); return a.length ? a.reduce((x,y)=>x+y,0)/a.length : null; }
@@ -293,13 +293,13 @@ function renderNotaBat(cs, corte){
   const el = $("#notaBat"); if (!el) return;
   if (S.vol !== "aj") { el.innerHTML = `Volumes <b>nominais</b> (1.200 m³ por carga), sem correção pela batimetria.`; return; }
   const P = S.dados.bat;
-  if (!P || !P.per.length) { el.innerHTML = `Volumes ajustados pelo fator da planilha (sem batimetria cadastrada).`; return; }
+  if (!P || !P.per.length) { el.innerHTML = `Nenhuma batimetria cadastrada: volumes sem correção.`; return; }
   // ciclos do período filtrado + acumulado até a data de corte (card de avanço)
   const usados = S.dados.ciclos.filter(c => c.vol != null && (c.t.ini ?? c.t.fim) < corte + 1);
   const pers = [...new Set(usados.map(c => c.per).filter(Boolean))].sort((a,b) => a.ate - b.ate);
   const nome = p => `<b>${p.b.obs ? esc(p.b.obs) + " · " : ""}${fData(p.ate)}</b> (${fN(p.fator * 100, 1)}%)`;
   const est = cs.filter(c => c.vol != null && !c.per).length || usados.filter(c => !c.per).length;
-  el.innerHTML = `<span class="ico">✓</span> Volumes ajustados aferidos com ${pers.length > 1 ? "as batimetrias" : "a batimetria"} ${pers.length > 1 ? pers.slice(0, -1).map(nome).join(", ") + " e " + nome(pers.at(-1)) : pers.map(nome).join("")}`
+  el.innerHTML = `<span class="ico">✓</span> Volumes ajustados pel${pers.length > 1 ? "as batimetrias" : "a batimetria"} ${pers.length > 1 ? pers.slice(0, -1).map(nome).join(", ") + " e " + nome(pers.at(-1)) : pers.map(nome).join("")}`
     + (est ? `. <span class="est">${est} ciclo(s) depois de ${fData(P.desde)} ainda sem batimetria: fator acumulado de ${fN(P.fAcu * 100, 1)}% (estimativa).</span>` : ".");
 }
 function renderKpis(cs){
@@ -592,7 +592,7 @@ function renderCronograma(){
   const p6Fim = Math.max(DS, ...cv.atv.map(a => a.fim).filter(v => v != null));
   const blS = dias.map(d => d < blIni - 1 || d > blFim ? null : cv.bl(d)), p6S = dias.map(d => d < DS || d > p6Fim ? null : cv.p6(d));
   const ds = [
-    {label:"Executado (planilha)", data:exS, borderColor:css("--s-ts12"), backgroundColor:css("--s-ts12"), borderWidth:2.5, pointRadius:0},
+    {label:"Executado", data:exS, borderColor:css("--s-ts12"), backgroundColor:css("--s-ts12"), borderWidth:2.5, pointRadius:0},
     {label:"Baseline", data:blS, borderColor:css("--muted"), borderDash:[6,4], borderWidth:1.5, pointRadius:0},
     {label:`Cronograma atual (P6, status ${fDataC(DS)})`, data:p6S, borderColor:css("--s-ts13"), borderDash:[2,3], borderWidth:2, pointRadius:0},
     {label:`Projeção no ritmo dos últimos ${JANELA_RITMO} dias`, data:prS, borderColor:css("--s-ts12"), borderDash:[6,4], borderWidth:1.5, pointRadius:0},
@@ -639,7 +639,7 @@ function renderCronograma(){
   });
   o += `<line x1="${X(DS+1)}" x2="${X(DS+1)}" y1="${T-6}" y2="${T+linhas.length*H}" stroke="var(--s-ts13)" stroke-dasharray="3 3"><title>Data de status do P6: ${fData(DS)}</title></line>`;
   o += `<line x1="${X(corte)}" x2="${X(corte)}" y1="${T-6}" y2="${T+linhas.length*H}" stroke="var(--ink)" opacity=".5"><title>Corte: ${fData(corte-1)}</title></line>`;
-  $("#ganttCron").innerHTML = `<div class="legend"><span><i style="background:var(--muted);opacity:.55;height:5px"></i>Baseline</span><span><i style="background:var(--s-ts13);opacity:.75"></i>P6 atual (cheio = já realizado)</span><span><i style="background:var(--s-ts12);height:4px"></i>% executado (planilha)</span><span>◆ projeção no ritmo atual</span><span>│ corte · ┊ status P6</span></div>
+  $("#ganttCron").innerHTML = `<div class="legend"><span><i style="background:var(--muted);opacity:.55;height:5px"></i>Baseline</span><span><i style="background:var(--s-ts13);opacity:.75"></i>P6 atual (cheio = já realizado)</span><span><i style="background:var(--s-ts12);height:4px"></i>% executado</span><span>◆ projeção no ritmo atual</span><span>│ corte · ┊ status P6</span></div>
     <div style="overflow-x:auto"><svg viewBox="0 0 ${W} ${T + linhas.length*H + 4}" style="min-width:640px;width:100%" font-family="Segoe UI,Arial,sans-serif">${o}</svg></div>`;
   const tot = linhas.reduce((s,l)=>({vol:s.vol+(l.a.vol||0), e:s.e+l.e, peso:s.peso+(l.a.peso||0), val:s.val+(l.a.peso||0)*Math.min(1,l.p||0), mem:s.mem+(l.a.mem_acum||0), eDS:s.eDS+l.eDS}), {vol:0,e:0,peso:0,val:0,mem:0,eDS:0});
   const sit = l => l.pb == null || l.p == null ? "" : l.p - l.pb >= -0.02 ? `<span class="tag">em dia</span>` : `<span class="tag warn">${fN((l.p-l.pb)*100,2)
@@ -671,7 +671,7 @@ function renderCronograma(){
   const zonaTxt = a => a.letras ? `colunas ${[...a.letras].reverse().join(", ")}` : a.bloco === "sul5" ? "quadrantes 1–3 (platô -5)" : a.bloco === "norte" ? "malha Norte (9–16 e N1–N65)" : "fora da malha";
   const tm = linhas.reduce((s,l)=>({vol:s.vol+(l.a.vol||0), mem:s.mem+(l.a.mem_acum||0), real:s.real+l.eDS, realC:s.realC+l.e, bl:s.bl+(l.a.vol||0)*(l.pbDS||0),
     vm:s.vm+(l.a.peso||0)*Math.min(1,l.a.mem_pct||0), vr:s.vr+(l.a.peso||0)*Math.min(1,l.a.vol?l.eDS/l.a.vol:0)}), {vol:0,mem:0,real:0,realC:0,bl:0,vm:0,vr:0});
-  $("#cmpMem").innerHTML = `<div class="cmpHead"><h3>Avanço real × memória de avanço</h3><div class="sub">Status do cronograma em <b>${fDataC(DS)}</b>: o que a memória apropriou e o que a planilha de ciclos mostra para cada atividade na mesma data${corte - 1 > DS ? `; a parte clara da barra azul é o real até ${fDataC(corte-1)}` : ""}</div></div>
+  $("#cmpMem").innerHTML = `<div class="cmpHead"><h3>Avanço real × memória de avanço</h3><div class="sub">Status do cronograma em <b>${fDataC(DS)}</b>: o que a memória apropriou e o que os ciclos lançados mostram para cada atividade na mesma data${corte - 1 > DS ? `; a parte clara da barra azul é o real até ${fDataC(corte-1)}` : ""}</div></div>
     <div class="cmpResumo">
       <div><span class="sub">Memória ${fDataC(DS)}</span><b>${fN(tm.mem,2)
 } m³</b><span>${fN(tm.mem/tm.vol*100,2)
@@ -714,7 +714,7 @@ function renderCronograma(){
 }</td></tr></tbody></table>`;
   $("#cronNota").innerHTML = `Apropriação automática pelo quadrante de cada ciclo (volume ${S.vol==="aj"?"ajustado pela batimetria":"nominal"}, rateado entre os quadrantes do ciclo; filtros de bacia/batelão/cota não se aplicam aqui). `
     + `Cota -14 dividida pelas colunas a partir da laje estaqueada: Fase 01 = I, H, G · Fase 02 = F, E, D · Fase 03 = C, B, A. Cota -13 saiu do plano REV 03: a área virou o platô -12 Norte (quadrantes N1–N35), contado por enquanto na -15 Norte, assim como a área nova dos quadrículos R03 (N36–N65). `
-    + `Volumes previstos e pesos: ${CR.memoria || "memória de avanço"} e ${CR.fonte}. Baseline distribuída em curva em S dentro de cada atividade (como o P6); tendência P6 linear entre a data de status e o fim de cada atividade.`
+    + `Volumes previstos: memória de avanço; datas e pesos: cronograma P6. Baseline distribuída em curva em S dentro de cada atividade (como o P6); tendência P6 linear entre a data de status e o fim de cada atividade.`
     + (semZona > 1 ? ` ${fN(semZona,2)
 } m³ de ciclos sem quadrante identificado ficam fora das atividades.` : "");
 }
@@ -1042,7 +1042,7 @@ function renderMapaReal(){
   ligarZoom($("#mapa svg"), [x0, y0, x1-x0, y1-y0]);
   const met = {vol:"volume", cic:"nº de ciclos", ult:"data da última dragagem", cota:"cota mais profunda"}[S.mMet];
   $("#mapaSub").textContent = `Cor = ${met} · ${S.mEsc === "acu" ? "acumulado desde o início" : "somente no período"}${dia!=null ? " · até " + fData(dia) : ""} · ${ag.size} quadrantes com dragagem`;
-    + (naoLoc.length ? ` Quadrantes da planilha fora da malha: ${naoLoc.join(", ")}.` : "");
+    + (naoLoc.length ? ` Quadrantes fora da malha: ${naoLoc.join(", ")}.` : "");
   ligarCelulas(ag);
 }
 
@@ -1104,37 +1104,8 @@ const COLS = [
   ["ini","Início carga",c=>c.t.ini,fDH],["fim","Fim carga",c=>c.t.fim,fDH],["carga","Carga",c=>c.h.carga,fHr],["espera","Espera",c=>c.h.espera,fHr],
   ["sai","Saída",c=>c.t.sai,fDH],["des","Despejo",c=>c.t.des,fDH],["ret","Retorno",c=>c.t.ret,fDH],["total","Ciclo",c=>c.h.total,fHr],
   ["vol","Volume (m³)",c=>c.vol!=null?volDe(c):null,v=>fN(v)],["status","Situação",c=>c.status],
-  ["fonte","Fonte",c=>c.orig ? FONTE_NOME[c.orig.fonte] : null],
 ];
-const FONTE_NOME = {aferido:"Aferido", misto:"Aferido + produção", producao:"Só produção", manual:"Lançado no painel"};
 const esc = s => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;");
-function textoOrigem(c){
-  const o = c.orig; if (!o) return "";
-  return [o.rdo ? `RDO ${o.rdo}` : "", ...(o.notas||[]), o.obs ? `Obs. RDO: ${o.obs}` : "", ...(o.correcoes||[]).map(x=>"Correção: "+x)].filter(Boolean).join("\n");
-}
-function renderAfericao(){
-  const m = S.meta, card = $("#cardAfer");
-  if (!m || !m.ciclos) { card.style.display = "none"; return; }
-  card.style.display = "";
-  const cs = Object.entries(m.ciclos), cont = {aferido:0, misto:0, producao:0, manual:0};
-  cs.forEach(([,v]) => { if (v.fonte in cont) cont[v.fonte]++; });
-  const difs = m.divergencias || [], tempo = difs.filter(d => d.campo !== "Quadrantes"), quad = difs.filter(d => d.campo === "Quadrantes");
-  $("#aferSub").innerHTML = `Aferido pelo apontador com os RDOs até o ciclo ${m.aferidos_ate} (<i>${esc(m.fontes.aferido)}</i>); complementado pela produção (<i>${esc(m.fontes.producao)}</i>). O valor aferido prevalece; a produção só preenche o que falta.`;
-  const linhaFonte = (k, cor) => `<span><span class="dot" style="background:${cor}"></span>${FONTE_NOME[k]}: <b>${cont[k]}</b> ciclos</span>`;
-  const misto = cs.filter(([,v]) => v.fonte !== "aferido" && v.fonte !== "manual");
-  $("#aferCorpo").innerHTML = `<div class="legend" style="font-size:13px;color:var(--ink)">${linhaFonte("aferido","var(--s-norte)")}${linhaFonte("misto","var(--p-viagem)")}${linhaFonte("producao","var(--muted)")}${cont.manual ? linhaFonte("manual","var(--brand)") : ""}</div>
-    <div class="grid2" style="margin:8px 0 0">
-      <div><h2 style="font-size:13px">Horários e dados corrigidos na aferição (${tempo.length})</h2>
-        <table class="ciclos"><tr><th>Ciclo</th><th>Campo</th><th>Produção</th><th>Aferido (usado)</th><th>Diferença</th></tr>
-        ${tempo.map(d=>`<tr><td>${d.ciclo}</td><td>${esc(d.campo)}</td><td>${esc(d.producao)}</td><td><b>${esc(d.aferido)}</b></td><td>${d.min!=null ? (d.min>0?"+":"")+fN(d.min)+" min" : "—"}</td></tr>`).join("")}</table></div>
-      <div><h2 style="font-size:13px">Ciclos não totalmente aferidos (${misto.length})</h2>
-        <table class="ciclos"><tr><th>Ciclo</th><th>Fonte</th><th>Observação</th></tr>
-        ${misto.map(([n,v])=>`<tr><td>${n}</td><td>${FONTE_NOME[v.fonte]}</td><td style="white-space:normal">${esc(v.notas.join("; "))}</td></tr>`).join("")}</table></div>
-    </div>
-    <details style="margin-top:8px"><summary style="cursor:pointer;font-size:13px">Quadrantes corrigidos/detalhados na aferição (${quad.length})</summary>
-      <table class="ciclos" style="margin-top:6px"><tr><th>Ciclo</th><th>Produção</th><th>Aferido (usado)</th></tr>
-      ${quad.map(d=>`<tr><td>${d.ciclo}</td><td>${esc(d.producao)}</td><td><b>${esc(d.aferido)}</b></td></tr>`).join("")}</table></details>`;
-}
 function renderBatimetrias(){
   const P = S.dados.bat, porB = new Map(P.per.map(p => [p.b, p]));
   const pct = f => f ? fN(f * 100, 1) + "%" : "—";
@@ -1150,7 +1121,7 @@ function renderBatimetrias(){
       <td><button class="btn" data-del="${i}" title="Remover">✕</button></td></tr>`; }).join("");
   const depois = P.desde != null ? `<tr><td colspan="3" style="color:var(--muted)">depois da última batimetria</td><td>a partir de ${fData(P.desde)}</td><td>${fN(P.nDepois)}</td><td>${fN(P.nomDepois)}</td><td>—</td><td><b>${pct(P.fAcu)}</b> <span class="tag">fator acumulado (estimativa)</span></td><td colspan="2"></td></tr>` : "";
   $("#batTab").innerHTML = BAT.length ? `<table class="ciclos batTab"><thead><tr><th>Data da batimetria</th><th>Volume medido (m³)</th><th>O valor é</th><th>Período corrigido</th><th>Ciclos</th><th>Nominal (m³)</th><th>Medido no período (m³)</th><th>Fator</th><th>Obs.</th><th></th></tr></thead><tbody>${linhas}${depois}</tbody></table>`
-    : `<p class="nota">Nenhuma batimetria cadastrada: o volume ajustado usa o valor que veio da planilha.</p>`;
+    : `<p class="nota">Nenhuma batimetria cadastrada: o volume ajustado fica sem correção.</p>`;
   const alterado = BAT_SALVA == null ? BAT.length > 0 : batJson(BAT) !== BAT_SALVA;
   $("#batEstado").innerHTML = BAT.some(b => b.legado) && BAT_SALVA == null
     ? `<span class="tag warn">ainda não salvo</span> A primeira linha veio do Controle de Dragagem (${fN(S.dados.cfg.batimetria,1)} m³ ÷ ${fN(S.dados.cfg.acumulado)} m³ nominais); a data foi estimada pelo dia em que o nominal atingiu esse acumulado. Confira e salve.`
@@ -1181,13 +1152,13 @@ if (EDICAO) {
   $("#btnBatSalvar").onclick = async () => {
     const erros = validarBatimetrias(), res = $("#batRes");
     if (erros.length) { res.innerHTML = `<span class="erro">Não salvo:</span> ${erros.map(esc).join("; ")}.`; return; }
-    if (!window.FB) { res.innerHTML = `<span class="erro">Firebase indisponível.</span>`; return; }
+    if (!window.FB) { res.innerHTML = `<span class="erro">Não foi possível acessar os dados publicados.</span>`; return; }
     if (!window.FB.salvarBatimetrias) { res.innerHTML = `<span class="erro">O navegador está com uma versão antiga da página em cache.</span> Recarregue com Ctrl+Shift+R e tente de novo.`; return; }
     const btn = $("#btnBatSalvar"); btn.disabled = true; res.textContent = "Salvando…";
     try {
       BAT.sort((a,b) => a.data - b.data).forEach(b => delete b.legado);
       await window.FB.salvarBatimetrias(BAT.map(b => ({data: fIso(b.data), volume: b.volume, tipo: b.tipo, obs: b.obs || null})));
-      BAT_SALVA = batJson(BAT); res.innerHTML = `<span class="ok">Salvo no Firebase</span> (${BAT.length} batimetria(s)).`; render();
+      BAT_SALVA = batJson(BAT); res.innerHTML = `<span class="ok">Salvo</span> (${BAT.length} batimetria(s)).`; render();
     } catch (e) { res.innerHTML = `<span class="erro">Erro ao salvar:</span> ${esc(e.message || e)}`; }
     finally { btn.disabled = false; }
   };
@@ -1199,10 +1170,9 @@ function renderTabela(cs){
   $("#tab").innerHTML = `<thead><tr>${COLS.map(c=>`<th data-k="${c[0]}">${c[1]}${c[0]===k?(d>0?" ▲":" ▼"):""}</th>`).join("")}</tr></thead><tbody>${ord.map(c=>`<tr>${COLS.map(cc=>{
     const v = cc[2](c); let t = v==null ? "—" : cc[3] ? cc[3](v) : v;
     if (cc[0]==="bat") t = `<span class="dot" style="background:var(${COR_BAT[v]||"--s-ts12"})"></span>${v}`;
-    if (cc[0]==="vol" && c.estimado) t += ` <span class="tag warn" title="Volume não lançado na planilha">estimado</span>`;
+    if (cc[0]==="vol" && c.estimado) t += ` <span class="tag warn" title="Volume ainda não lançado: estimado em 1.200 m³">estimado</span>`;
     if (cc[0]==="status") t = `<span class="tag">${v}</span>` + (c.avisos.length ? ` <span class="tag warn" title="${c.avisos.join("\n").replace(/"/g,"'")}">⚠ conferir</span>` : "");
-    if (cc[0]==="n") t = `${v}<button class="btn btnEd" data-ed="${v}" title="Editar o ciclo ${v}">✎</button>`;
-    if (cc[0]==="fonte" && v) t = `<span class="tag${c.orig.fonte==="aferido"||c.orig.fonte==="manual"?"":" warn"}" title="${esc(textoOrigem(c))}">${v}${textoOrigem(c) ? " ⓘ" : ""}</span>`;
+    if (cc[0]==="n") t = `${v}<button class="btn btnEd" data-ed="${v}" title="Editar o ciclo ${v}" aria-label="Editar o ciclo ${v}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 2.5l2.5 2.5L5.5 13H3v-2.5z"/></svg></button>`;
     return `<td>${t}</td>`;}).join("")}</tr>`).join("")}</tbody>`;
   $("#tab").querySelectorAll("[data-ed]").forEach(b => b.onclick = () => abrirCiclo(+b.dataset.ed));
   $("#tab").querySelectorAll("th").forEach(th => th.onclick = () => { const kk = th.dataset.k; S.sort = {k:kk, d: S.sort.k===kk ? -S.sort.d : 1}; renderTabela(filtrados()); });
@@ -1216,7 +1186,7 @@ if (EDICAO) $("#btnCsv").onclick = () => {
 
 /* ============ Edição pontual de um ciclo (secret.html) ============
    Lança um ciclo novo ou corrige um existente a partir do RDO e grava só aquele documento no Firebase
-   (controles/dragagem/ciclos/{0089}, fonte "manual"). A publicação das planilhas mantém esses ciclos. */
+   (controles/dragagem/ciclos/{0089}, fonte "manual"). */
 const CAMPOS_CIC = ["numero","batelao","rdo","quadrantes","bacia","cota","inicio_carga","fim_carga","saida","despejo","retorno","volume","obs_rdo"];
 const HORAS_CIC = [["inicio_carga","Início do carregamento"],["fim_carga","Fim do carregamento"],["saida","Saída para despejo"],["despejo","Despejo"],["retorno","Retorno"]];
 const NOME_CIC = {numero:"Ciclo", batelao:"Batelão", rdo:"RDO", quadrantes:"Quadrantes", bacia:"Bacia", cota:"Cota", volume:"Volume", obs_rdo:"Observações",
@@ -1235,7 +1205,7 @@ function baciaDosQuadrantes(txt){
   return bl.size === 2 ? "NORTE/SUL" : bl.size === 1 ? [...bl][0] : null;
 }
 function abrirCiclo(n){
-  if (!window.FB?.salvarCiclo) { $("#cicRes").innerHTML = `<span class="erro">Firebase indisponível ou página antiga em cache.</span> Recarregue com Ctrl+Shift+R.`; return; }
+  if (!window.FB?.salvarCiclo) { $("#cicRes").innerHTML = `<span class="erro">Dados indisponíveis ou página antiga em cache.</span> Recarregue com Ctrl+Shift+R.`; return; }
   const cs = S.dados.ciclos, c = n != null ? cs.find(x => x.n === n) : null;
   let d;
   if (c) d = docDoCiclo(c);
@@ -1316,11 +1286,11 @@ async function salvarCiclo(){
     await window.FB.salvarCiclo(doc, alterados);
     $("#dlgCiclo").close();
     await recarregarDoFirebase();
-    $("#cicRes").innerHTML = `<span class="ok">Ciclo ${d.numero} salvo no Firebase</span> (${alterados.map(esc).join(", ")}).`;
+    $("#cicRes").innerHTML = `<span class="ok">Ciclo ${d.numero} salvo</span> (${alterados.map(esc).join(", ")}).`;
   } catch (e) {
     console.error(e);
     $("#cicVal").innerHTML = `<span class="erro">Erro ao salvar:</span> ${esc(e.message || e)}` + (/permission/i.test(e.message) ? " — confira as regras do Firestore." : "");
-  } finally { b.disabled = false; b.textContent = "Salvar no Firebase"; }
+  } finally { b.disabled = false; b.textContent = "Salvar"; }
 }
 if (EDICAO) {
   $("#btnCicNovo").onclick = () => abrirCiclo(null);
