@@ -107,18 +107,6 @@ main{padding:16px 20px 40px;max-width:1500px;margin:0 auto}
 #mapaWrap{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px}
 @media (max-width:980px){#mapaWrap{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:600px){
-  /* cabeçalho no celular: botões dividindo a largura por igual; conta numa linha própria
-     (foto, nome e papel em duas linhas à esquerda, Sair à direita) */
-  header{padding:12px 14px;gap:10px} header h1{font-size:16px;line-height:1.3}
-  header>div:last-child{width:100%;gap:8px!important}
-  header>div:last-child>.btn{flex:1 1 0;min-width:0;padding:8px 6px;text-align:center;white-space:nowrap}
-  .conta:has(.contaEu){flex:1 0 100%;flex-wrap:nowrap;justify-content:space-between;padding-top:10px;border-top:1px solid var(--line)}
-  .conta:has(.contaEu)>.btn{flex:0 0 auto;padding:8px 14px}
-  .conta:not(:has(.contaEu)){flex:1 1 0;min-width:0} .conta:not(:has(.contaEu))>.btn{width:100%;padding:8px 6px}
-  header .contaEu.lnk{flex:1;max-width:none;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;text-align:left}
-  header .contaEu .contaFoto{grid-row:span 2;width:34px;height:34px;margin:0}
-  header .contaNome{font-size:14px;color:var(--ink)}
-  header .contaPapel{font-size:12px;font-weight:600;color:var(--brand)} header .contaPapel::before{content:none}
   main{padding:12px 10px 32px}
   /* filtros no celular: grade de 2 colunas; atalhos, agrupamento e data do ciclo na largura toda */
   .filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:12px}
@@ -408,3 +396,22 @@ header .marca:focus-visible{outline:2px solid var(--brand);outline-offset:4px}
 /* o esqueleto do carregamento esmaece enquanto a página entra */
 .carregando{transition:opacity .4s ease}.carregando.sai{opacity:0;pointer-events:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}html{scroll-behavior:auto}}
+
+/* cabeçalho compacto no celular (o mesmo do Painel Gerencial): título curto, botões com ícone numa linha, conta só com a foto */
+button.btn.ic{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.topo-acoes{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button.btn.ic svg{width:16px;height:16px;flex:none}
+@media (max-width:700px){
+  header{padding:10px 14px;gap:8px}
+  header h1{font-size:16px;line-height:1.3}
+  header .h1-sub{display:none}
+  header .marca{width:100%}
+  header .marca>div{min-width:0}
+  header .src{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  header .topo-acoes{width:100%;flex-wrap:nowrap;gap:6px}
+  header .topo-acoes>.btn{flex:none;padding:7px 9px}
+  header .btn.ic:not(.primary) .rot{display:none}
+  header .conta{margin-left:auto;flex-wrap:nowrap;gap:6px}
+  header .contaNome,header .contaPapel{display:none}
+  header .contaEu.lnk{padding:3px 5px}
+}

@@ -3,15 +3,15 @@
     <!-- logo: draga clamshell (guindaste na balsa, caçamba na vala) (as cores seguem o tema; o mesmo desenho está em img/logo.svg, ícone da aba) -->
     <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect class="lf" width="64" height="64" rx="14"/><path class="ll" d="M7 33 q3.5 -2.5 7 0 t7 0 t7 0 t7 0 t7 0 t7 0 t7 0" fill="none" stroke-width="2.2" stroke-opacity=".7" stroke-linecap="round"/><path class="ll" d="M8 45 H35 L39.5 53 H52.5 L57 45" fill="none" stroke-width="2" stroke-opacity=".7" stroke-dasharray="3 2.5" stroke-linejoin="round"/><g class="li"><rect x="11" y="12" width="12" height="8" rx="1.5"/><path d="M7 19 H38 L35 27 H10 Z"/><rect x="43" y="38" width="6" height="3" rx="1"/><path d="M40 42 H45.2 V51 Q40 50.5 40 42 Z"/><path d="M46.8 42 H52 Q52 50.5 46.8 51 Z"/></g><path class="la" d="M19 15 L46 6" stroke-width="3.2" stroke-linecap="round"/><path class="la" d="M46 6 V38" stroke-width="1.6"/></svg>
     <div>
-      <h1>Controle de Dragagem — Consórcio Santa Dulce</h1>
+      <h1>Controle de Dragagem<span class="h1-sub"> — Consórcio Santa Dulce</span></h1>
       <div class="src" id="fonte">—</div>
     </div>
   </div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap">
-    <button class="btn primary" id="btnAtualizar" data-so="edicao">Atualizar dados</button>
-    <button class="btn" id="btnRecarregar" data-so="edicao" title="Descarta o que não foi publicado e lê de novo do Firebase">Recarregar</button>
-    <button class="btn" id="btnRelatorio" title="Folha 16:9 com o resumo da dragagem, para prints e apresentações">Relatório</button>
-    <button class="btn" id="btnTema">Tema</button>
+  <div class="topo-acoes">
+    <button class="btn primary ic" id="btnAtualizar" data-so="edicao"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5m0 0-4.5 4.5M12 5l4.5 4.5M5 19h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="rot">Atualizar dados</span></button>
+    <button class="btn ic" id="btnRecarregar" data-so="edicao" title="Descarta o que não foi publicado e lê de novo do Firebase" aria-label="Recarregar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4.5h-4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="rot">Recarregar</span></button>
+    <button class="btn ic" id="btnRelatorio" title="Folha 16:9 com o resumo da dragagem, para prints e apresentações" aria-label="Relatório"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="rot">Relatório</span></button>
+    <button class="btn ic" id="btnTema" title="Alternar tema claro / escuro" aria-label="Alternar tema"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="rot">Tema</span></button>
     <span class="conta" id="conta"></span>
   </div>
 </header>
