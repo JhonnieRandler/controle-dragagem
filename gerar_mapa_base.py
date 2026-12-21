@@ -21,9 +21,14 @@ Fontes:
     * malha Norte e N refeitas pela grade de 10 m do desenho; N36-N65 novas, recortadas pelo limite novo de dragagem
       (ver aplicar_quadriculos).
 
+- Arranjo Geral de dragagem A2 (opcional, WS-F3-CON-ENG-GEN-DRA-DWG-00001-A2, novo plano) — por último, substitui
+  platôs e talude: hachuras do bloco "123" (cor 85 = -12, 11 = -10 Norte, 215 = -10 Sul), crista = polilinha fechada
+  C-TOPO-FEAT e traços do talude = linhas C-TOPO-FEAT. O DXF tem 44 MB: a 1ª leitura grava cad/A2-areas.json, que
+  pode ser passado no lugar dele.
+
 Uso (DWG -> DXF com o ODA File Converter):
   python gerar_mapa_base.py --arranjo cad/ARRANJO-R01-topografia.dxf       --executivo cad/WS-F3-CON-ENG-GEN-DRA-DWG-00001-A.dxf --plano cad/PLANO-DRAGAGEM-REV03.dxf \
-      --quadriculos cad/QUADRICULOS-R03.dxf
+      --quadriculos cad/QUADRICULOS-R03.dxf --a2 cad/A2-areas.json
 """
 import argparse
 import json
@@ -592,12 +597,46 @@ def ajustar_talude(crista, talude, lim, borda, novas):
     return nova, tal
 
 
+COTA_A2 = {85: ("-12", None), 11: ("-10", "Norte"), 215: ("-10", "Sul")}
+
+
+def ler_a2(fn):
+    """Platôs, crista e traços de talude do Arranjo Geral A2 (ver cabeçalho)."""
+    if fn.lower().endswith(".json"):
+        with open(fn, encoding="utf-8") as f: a = json.load(f)
+    else:
+        doc = ezdxf.readfile(fn)
+        ins = next(i for i in doc.modelspace().query("INSERT") if i.dxf.name == "123")
+        a = {"platos": [], "crista": None, "talude": []}
+        for e in ins.virtual_entities():
+            t = e.dxftype()
+            if t == "HATCH" and e.dxf.color in COTA_A2:
+                cota, nome = COTA_A2[e.dxf.color]
+                for pth in e.paths:
+                    vs = pth.vertices if hasattr(pth, "vertices") else [ed.start for ed in pth.edges]   # contorno de retas
+                    q = [[round(v[0], 2), round(v[1], 2)] for v in vs]
+                    a["platos"].append({"p": q + [q[0]], "cota": cota, **({"nome": nome} if nome else {})})
+            elif t in ("POLYLINE", "LWPOLYLINE") and e.dxf.layer == "C-TOPO-FEAT" and e.is_closed:
+                pts = list(e.points()) if t == "POLYLINE" else list(e.vertices_in_wcs())
+                a["crista"] = r1(simplificar([(p[0], p[1]) for p in pts], 0.3))
+            elif t == "LINE" and e.dxf.layer == "C-TOPO-FEAT":
+                a["talude"].append([[round(e.dxf.start[0], 2), round(e.dxf.start[1], 2)], [round(e.dxf.end[0], 2), round(e.dxf.end[1], 2)]])
+        cache = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cad", "A2-areas.json")
+        with open(cache, "w", encoding="utf-8") as f: json.dump(a, f, ensure_ascii=False, separators=(",", ":"))
+        print("  A2: áreas gravadas em", cache)
+    assert a["crista"] and len(a["platos"]) == 3, "A2: esperava crista fechada e 3 platôs (-12, -10 Norte, -10 Sul)"
+    crista = a["crista"] + a["crista"][:1] if a["crista"][0] != a["crista"][-1] else a["crista"]
+    print(f"  A2: platôs {[p['cota'] + ' ' + p.get('nome', '') for p in a['platos']]}, crista {len(crista)} vértices, {len(a['talude'])} traços")
+    return a["platos"], [{"p": crista}], [{"p": t} for t in a["talude"]]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--arranjo", required=True)
     ap.add_argument("--executivo", required=True)
     ap.add_argument("--plano")
     ap.add_argument("--quadriculos")
+    ap.add_argument("--a2")
     a = ap.parse_args()
     malha, blocos, ang, platos, crista, talude, vertices = ler_arranjo(a.arranjo)
     apelidos = {}
@@ -607,13 +646,18 @@ def main():
     if a.quadriculos:
         malha, lim, borda, novas, apelidos = aplicar_quadriculos(a.quadriculos, malha)
         crista, talude = ajustar_talude(crista, talude, lim, borda, novas)
+    antigas = []
+    if a.a2:
+        # áreas do plano anterior (-12 junto ao cais e -5; o -12 Norte da antiga -13 é área nova): contorno para separar o novo do antigo
+        antigas = [{"p": p["p"], "cota": p["cota"]} for p in platos if not p.get("nome")]
+        platos, crista, talude = ler_a2(a.a2)
     ex = ler_executivo(a.executivo)
     dados = {
-        "fonte": " + ".join(os.path.basename(f) for f in (a.arranjo, a.plano, a.quadriculos) if f),
+        "fonte": " + ".join(os.path.basename(f) for f in (a.arranjo, a.plano, a.quadriculos, a.a2) if f),
         "malha": malha,
         "apelidos": apelidos,
         "blocos": blocos,
-        "camadas": {"cais": ex["cais"], "plato": platos, "crista": crista, "talude": talude, "curvas": ex["curvas"]},
+        "camadas": {"cais": ex["cais"], "plato": platos, "crista": crista, "talude": talude, "curvas": ex["curvas"], "antigas": antigas},
         "vertices": vertices,
         "angulo": round(ang, 3),
     }
