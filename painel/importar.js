@@ -93,7 +93,7 @@ function lerPlanilhaCiclos(wb) {
   if (iCab < 0) throw new Error('não achei a linha de títulos (coluna "Ciclo"); use o modelo');
   const cols = L[iCab].map((v) => CHAVE_COL[semAcento(v)] || null);
   if (!cols.includes("numero")) throw new Error('coluna "Ciclo" não encontrada');
-  const atuais = new Map(S.dados.ciclos.map((c) => [c.n, docDoCiclo(c)])), vistos = new Set(), out = [];
+  const atuais = new Map(S.dados.ciclos.map((c) => [c.n, docDoCiclo(c)])), carimbo = new Map(S.dados.ciclos.map((c) => [c.n, c.orig?.em])), vistos = new Set(), out = [];
   L.slice(iCab + 1).forEach((r, i) => {
     if (!r || r.every((v) => v == null || v === "")) return;
     const erros = [], avisos = [], cel = {};
@@ -126,7 +126,7 @@ function lerPlanilhaCiclos(wb) {
       HORAS_CIC.forEach(([k, nome]) => { const v = isoS(doc[k]); if (v == null) return;
         if (ant && v < ant.v) erros.push(`${nome} antes de ${ant.nome.toLowerCase()}`); ant = { v, nome }; });
     }
-    out.push({ linha: iCab + i + 2, numero, novo: !base, doc, alterados, erros, avisos: alterados.length ? avisos : [] });
+    out.push({ linha: iCab + i + 2, numero, novo: !base, visto: { novo: !base, em: carimbo.get(numero) }, doc, alterados, erros, avisos: alterados.length ? avisos : [] });
   });
   return out;
 }
@@ -163,7 +163,7 @@ $("#btnPubCiclos").onclick = async () => {
       msg("#resCiclos", `Publicando ${ok + 1} de ${ls.length}…`);
       const notas = (l.doc.notas || []).filter((x) => !/no painel em|importado em/i.test(x));
       notas.push(`Importado em ${agora}` + (l.doc.rdo ? ` (RDO ${l.doc.rdo})` : ""));
-      await FB.salvarCiclo({ ...l.doc, volume_ajustado: null, notas, correcoes: l.doc.correcoes || [] }, l.alterados);
+      await FB.salvarCiclo({ ...l.doc, volume_ajustado: null, notas, correcoes: l.doc.correcoes || [] }, l.alterados, l.visto);
       ok++;
     }
     IMP.ciclos = null;

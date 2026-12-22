@@ -217,7 +217,9 @@ def main():
     saida = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dados_dragagem.js")
     with open(saida, "w", encoding="utf-8") as f:
         f.write("// Gerado por consolidar_dados.py - nao editar a mao\nwindow.DRAGAGEM_PADRAO = ")
-        json.dump({"meta": meta, "linhas": linhas}, f, ensure_ascii=False, default=str)
+        # o arquivo é público: só o que o Painel mostra (divergências, notas, correções e nomes das planilhas, não)
+        publico = {k: meta[k] for k in ("arquivo", "modificado", "aferidos_ate")}
+        json.dump({"meta": publico, "linhas": linhas}, f, ensure_ascii=False, default=str)
         f.write(";\n")
     fontes = {}
     for v in meta_ciclos.values():

@@ -156,6 +156,7 @@ function interpretar(linhas){
    última batimetria), mais estável que o fator de um período só. O volume pode ser lançado acumulado (desde o
    início da dragagem) ou só do período. */
 let BAT = null;                       // lista em uso: [{data (serial), volume, tipo: "acumulado"|"periodo", obs}]
+let BAT_VISTAS;                       // o que estava publicado quando BAT foi lida (conferido ao salvar)
 let BAT_SALVA = null;                 // cópia do que está publicado, para saber se há alterações
 const batJson = l => JSON.stringify((l||[]).map(b => [b.data, b.volume, b.tipo, b.obs || ""]));
 function batimetriasIniciais(D){
@@ -182,7 +183,7 @@ function calcularPeriodos(ciclos, bats){
 }
 function aplicarBatimetrias(){
   const D = S.dados;
-  if (!BAT) { BAT = batimetriasIniciais(D); BAT_SALVA = Array.isArray(window.BATIMETRIAS) ? batJson(BAT) : null; }
+  if (!BAT) { BAT_VISTAS = window.BATIMETRIAS_VISTAS; BAT = batimetriasIniciais(D); BAT_SALVA = Array.isArray(window.BATIMETRIAS) ? batJson(BAT) : null; }
   const P = D.bat = calcularPeriodos(D.ciclos, BAT);
   for (const c of D.ciclos){
     if (c.volAj0 === undefined) c.volAj0 = c.volAj;
@@ -271,7 +272,7 @@ function render(){
 function renderAlertas(){
   const cs = S.dados.ciclos.filter(c => c.avisos.length);
   $("#alertas").innerHTML = cs.length ? `<details class="alertas"><summary>⚠ ${cs.length} ciclo(s) com dados a conferir</summary>
-    <ul style="margin:6px 0 0;padding-left:18px">${cs.map(c => `<li>Ciclo ${c.n}: ${c.avisos.join("; ")}</li>`).join("")}</ul></details>` : "";
+    <ul style="margin:6px 0 0;padding-left:18px">${cs.map(c => `<li>Ciclo ${c.n}: ${esc(c.avisos.join("; "))}</li>`).join("")}</ul></details>` : "";
 }
 
 function media(a){ a = a.filter(v => v != null && !isNaN(v)); return a.length ? a.reduce((x,y)=>x+y,0)/a.length : null; }
@@ -468,7 +469,7 @@ function renderCharts(cs){
       scales:{x:{stacked:true, grid:{color:css("--grid")}, ticks:{color:css("--muted"), callback:v=>v+"h"}, border:{display:false}}, y:{stacked:true, grid:{display:false}, ticks:{color:css("--muted")}}}})});
   $("#tabBat").innerHTML = `<table class="ciclos"><tr><th>Batelão</th><th>Ciclos</th><th>Volume (m³)</th><th>Carga média</th><th>Ciclo médio</th><th>m³/dia</th></tr>${bats.map(b=>{
     const g = cs.filter(c=>c.bat===b), v = g.reduce((s,c)=>s+(c.vol!=null?volF(c):0),0);
-    return `<tr><td><span class="dot" style="background:var(${COR_BAT[b]||"--s-ts12"})"></span>${b}</td><td>${g.length}</td><td>${fN(v)}</td><td>${fHr(media(g.map(c=>c.h.carga)))}</td><td>${fHr(media(g.map(c=>c.h.total)))}</td><td>${fN(v/Math.max(1,Math.min(S.ate,S.max)-S.de+1))}</td></tr>`;}).join("")}</table>`;
+    return `<tr><td><span class="dot" style="background:var(${COR_BAT[b]||"--s-ts12"})"></span>${esc(b)}</td><td>${g.length}</td><td>${fN(v)}</td><td>${fHr(media(g.map(c=>c.h.carga)))}</td><td>${fHr(media(g.map(c=>c.h.total)))}</td><td>${fN(v/Math.max(1,Math.min(S.ate,S.max)-S.de+1))}</td></tr>`;}).join("")}</table>`;
 
   // histograma carregamento
   const passo = 2, hs = cs.map(c=>c.h.carga).filter(v=>v!=null), maxH = Math.max(12, ...hs.map(h=>Math.ceil(h/passo)*passo));
@@ -577,7 +578,7 @@ function renderCronograma(){
   const atvs = ATV();
   // seletor da curva
   const sel = $("#sAtiv"), atual = sel.value || "total";
-  sel.innerHTML = `<option value="total">Toda a dragagem</option><option value="m14">Cota -14 (3 fases)</option>` + atvs.map(a=>`<option value="${a.id}">${a.rotulo}</option>`).join("");
+  sel.innerHTML = `<option value="total">Toda a dragagem</option><option value="m14">Cota -14 (3 fases)</option>` + atvs.map(a=>`<option value="${a.id}">${esc(a.rotulo)}</option>`).join("");
   sel.value = atual;
   const ids = sel.value === "total" ? [...atvs.map(a=>a.id), "sem"] : sel.value === "m14" ? ["A1240","A1241","A1242"] : [sel.value];
   const cv = curvasAtividades(ids, ex, corte);
@@ -627,7 +628,7 @@ function renderCronograma(){
   for (let d = g0; d <= g1; d++) { const x = s2d(d); if (x.getUTCDate() === 1) o += `<line x1="${X(d)}" x2="${X(d)}" y1="${T-6}" y2="${T + linhas.length*H}" stroke="var(--grid)"/><text x="${X(d)+3}" y="${T-9}" font-size="11" fill="var(--muted)">${MESES[x.getUTCMonth()]}/${String(x.getUTCFullYear()).slice(2)}</text>`; }
   linhas.forEach((l, i) => {
     const a = l.a, y = T + i*H;
-    o += `<text x="0" y="${y+15}" font-size="12" fill="var(--ink)">${a.rotulo}</text>`;
+    o += `<text x="0" y="${y+15}" font-size="12" fill="var(--ink)">${esc(a.rotulo)}</text>`;
     if (a.bl_ini != null) o += `<rect x="${X(a.bl_ini)}" y="${y+19}" width="${Math.max(2, X(a.bl_fim+1)-X(a.bl_ini))}" height="5" rx="2" fill="var(--muted)" opacity=".55"><title>Baseline ${fData(a.bl_ini)} – ${fData(a.bl_fim)}</title></rect>`;
     if (a.ini != null) { const x0 = X(a.ini), x1 = X(a.fim + 1), xr = X(Math.min(DS + 1, a.fim + 1));
       o += `<rect x="${x0}" y="${y+5}" width="${Math.max(2,x1-x0)}" height="12" rx="3" fill="var(--s-ts13)" opacity=".3"><title>P6 atual ${fData(a.ini)}${a.ini_real?" (real)":""} – ${fData(a.fim)}${a.fim_real?" (real)":""}</title></rect>`;
@@ -690,7 +691,7 @@ function renderCronograma(){
     </div>
     <div class="legend"><span><i style="background:var(--s-ts13)"></i>Memória de avanço</span><span><i style="background:var(--s-ts12)"></i>Real (ciclos)</span><span><i style="background:var(--ink);width:2px;height:12px"></i>Baseline previa</span></div>
     ${linhas.map(l => { const a = l.a, pm = a.mem_pct || 0, pr = a.vol ? l.eDS / a.vol : 0, prC = a.vol ? l.e / a.vol : 0;
-      return `<div class="cmpRow"><div><b>${a.rotulo}</b><div class="sub">${a.id} · ${zonaTxt(a)}<br>previsto ${fN(a.vol,2)
+      return `<div class="cmpRow"><div><b>${esc(a.rotulo)}</b><div class="sub">${a.id} · ${zonaTxt(a)}<br>previsto ${fN(a.vol,2)
 } m³</div></div>
         ${barras(pm, pr, prC, l.pbDS)}${nums(a.mem_acum || 0, l.eDS, a.vol, a.peso, pm, pr)}</div>`; }).join("")}
     <div class="cmpRow tot"><div><b>Total</b><div class="sub">previsto ${fN(tm.vol,2)
@@ -698,7 +699,7 @@ function renderCronograma(){
       ${barras(tm.mem/tm.vol, tm.real/tm.vol, tm.realC/tm.vol, tm.bl/tm.vol)}${nums(tm.mem, tm.real, tm.vol, 0, 0, 0)}</div>`;
   // ---- prazos e ritmo (tabela enxuta) ----
   $("#tabCron").innerHTML = `<table class="ciclos"><thead><tr><th>Atividade</th><th>Executado em ${fDataC(corte-1)}</th><th>Baseline previa</th><th>Situação</th><th>Baseline</th><th>P6 atual</th><th>Ritmo ${JANELA_RITMO}d</th><th>Término no ritmo</th><th>Peso (R$)</th></tr></thead><tbody>
-    ${linhas.map(l => { const a = l.a; return `<tr><td><b>${a.rotulo}</b></td>
+    ${linhas.map(l => { const a = l.a; return `<tr><td><b>${esc(a.rotulo)}</b></td>
       <td>${fN(l.e,2)
 } m³ · <b>${l.p!=null?fN(l.p*100,2)
 +"%":"—"}</b></td><td>${l.pb!=null?fN(l.pb*100,2)
@@ -779,7 +780,7 @@ function renderFases(){
   const dif = d => `<span class="tag${d < -0.02 ? " warn" : ""}">${d >= 0 ? "+" : ""}${fN(d*100,2)
 }%</span>`;
   $("#tabFases").innerHTML = `<table class="ciclos"><thead><tr><th>Atividade</th><th>Baseline</th><th>Previsto no dia</th><th>Real no dia</th><th>Diferença</th></tr></thead><tbody>`
-    + linhas.map(l => `<tr><td><b>${l.a.rotulo}</b></td><td>${l.a.bl_ini!=null?`${fDataC(l.a.bl_ini)} – ${fDataC(l.a.bl_fim)}`:"—"}</td><td>${fN(l.b*100,2)
+    + linhas.map(l => `<tr><td><b>${esc(l.a.rotulo)}</b></td><td>${l.a.bl_ini!=null?`${fDataC(l.a.bl_ini)} – ${fDataC(l.a.bl_fim)}`:"—"}</td><td>${fN(l.b*100,2)
 }% · ${fN((l.a.vol||0)*l.b,2)
 } m³</td><td>${fN(l.r*100,2)
 }% · ${fN((l.a.vol||0)*l.r,2)
@@ -1077,7 +1078,7 @@ function renderDetalhe(){
   el.innerHTML = `<div class="head"><h2>Quadrante ${S.sel}</h2><button class="btn" id="limpaSel">×</button></div>
     <div class="sub">${cs.length} ciclo(s) na obra · ${fN(vol)} m³ (rateado) · cotas ${[...new Set(cs.map(c=>c.cota))].join(", ")} m</div>
     <table><tr><th>Ciclo</th><th>Data</th><th>Bat.</th><th>Cota</th><th>Quadrantes</th></tr>
-    ${cs.map(c=>`<tr style="${noPeriodo(c)?"":"opacity:.5"}"><td>${c.n}</td><td>${fDataC(refData(c))}</td><td>${c.bat}</td><td>${c.cota}</td><td>${c.quadTxt}</td></tr>`).join("")}</table>
+    ${cs.map(c=>`<tr style="${noPeriodo(c)?"":"opacity:.5"}"><td>${c.n}</td><td>${fDataC(refData(c))}</td><td>${esc(c.bat)}</td><td>${esc(c.cota)}</td><td>${esc(c.quadTxt)}</td></tr>`).join("")}</table>
     <div class="nota">Esmaecidos: fora do período selecionado.</div>`;
   $("#limpaSel").onclick = () => { S.sel = null; renderDetalhe(); };
 }
@@ -1101,7 +1102,7 @@ function renderGantt(cs){
   }
   bats.forEach((b,i) => {
     const y = T + i*lane + 6;
-    o += `<text x="${L-8}" y="${y+15}" text-anchor="end" font-size="12" fill="var(--ink)">${b}</text>`;
+    o += `<text x="${L-8}" y="${y+15}" text-anchor="end" font-size="12" fill="var(--ink)">${esc(b)}</text>`;
     cs.filter(c=>c.bat===b).forEach(c => {
       const pts = [["carga",c.t.ini,c.t.fim],["espera",c.t.fim,c.t.sai],["viagem",c.t.sai,c.t.des],["retorno",c.t.des,c.t.ret]];
       pts.forEach(([k,a,z]) => { if (a==null || z==null || z<a || z-a>3) return;
@@ -1116,7 +1117,7 @@ function renderGantt(cs){
   const porN = new Map(S.dados.ciclos.map(c=>[String(c.n),c]));
   $("#gantt").querySelectorAll(".gseg").forEach(r => {
     const c = porN.get(r.dataset.n);
-    r.addEventListener("mousemove", e => mostrarTip(e, `<b>Ciclo ${c.n}</b> · ${c.bat} · ${c.baciaTxt}<br>Quadrantes: ${c.quadTxt}<br>Carga: ${fDH(c.t.ini)} → ${fDH(c.t.fim)} (${fHr(c.h.carga)})<br>Saída ${fDH(c.t.sai)} · Despejo ${fDH(c.t.des)}<br>Retorno ${fDH(c.t.ret)} · Ciclo ${fHr(c.h.total)}`));
+    r.addEventListener("mousemove", e => mostrarTip(e, `<b>Ciclo ${c.n}</b> · ${esc(c.bat)} · ${esc(c.baciaTxt)}<br>Quadrantes: ${esc(c.quadTxt)}<br>Carga: ${fDH(c.t.ini)} → ${fDH(c.t.fim)} (${fHr(c.h.carga)})<br>Saída ${fDH(c.t.sai)} · Despejo ${fDH(c.t.des)}<br>Retorno ${fDH(c.t.ret)} · Ciclo ${fHr(c.h.total)}`));
     r.addEventListener("mouseleave", esconderTip);
   });
 }
@@ -1180,7 +1181,8 @@ if (EDICAO) {
     const btn = $("#btnBatSalvar"); btn.disabled = true; res.textContent = "Salvando…";
     try {
       BAT.sort((a,b) => a.data - b.data).forEach(b => delete b.legado);
-      await window.FB.salvarBatimetrias(BAT.map(b => ({data: fIso(b.data), volume: b.volume, tipo: b.tipo, obs: b.obs || null})));
+      const r = await window.FB.salvarBatimetrias(BAT.map(b => ({data: fIso(b.data), volume: b.volume, tipo: b.tipo, obs: b.obs || null})), BAT_VISTAS);
+      BAT_VISTAS = r.vistas;
       BAT_SALVA = batJson(BAT); res.innerHTML = `<span class="ok">Salvo</span> (${BAT.length} batimetria(s)).`; render();
     } catch (e) { res.innerHTML = `<span class="erro">Erro ao salvar:</span> ${esc(e.message || e)}`; }
     finally { btn.disabled = false; }
@@ -1191,10 +1193,10 @@ function renderTabela(cs){
   const ord = [...cs].sort((a,b)=>{ const x = col[2](a), y = col[2](b); if (x==null) return 1; if (y==null) return -1; return (x>y?1:x<y?-1:0)*d; });
   $("#subTab").textContent = `${cs.length} ciclos no período · clique no cabeçalho para ordenar`;
   $("#tab").innerHTML = `<thead><tr>${COLS.map(c=>`<th data-k="${c[0]}">${c[1]}${c[0]===k?(d>0?" ▲":" ▼"):""}</th>`).join("")}</tr></thead><tbody>${ord.map(c=>`<tr>${COLS.map(cc=>{
-    const v = cc[2](c); let t = v==null ? "—" : cc[3] ? cc[3](v) : v;
-    if (cc[0]==="bat") t = `<span class="dot" style="background:var(${COR_BAT[v]||"--s-ts12"})"></span>${v}`;
+    const v = cc[2](c); let t = v==null ? "—" : cc[3] ? cc[3](v) : esc(v);
+    if (cc[0]==="bat") t = `<span class="dot" style="background:var(${COR_BAT[v]||"--s-ts12"})"></span>${esc(v)}`;
     if (cc[0]==="vol" && c.estimado) t += ` <span class="tag warn" title="Volume ainda não lançado: estimado em 1.200 m³">estimado</span>`;
-    if (cc[0]==="status") t = `<span class="tag">${v}</span>` + (c.avisos.length ? ` <span class="tag warn" title="${c.avisos.join("\n").replace(/"/g,"'")}">⚠ conferir</span>` : "");
+    if (cc[0]==="status") t = `<span class="tag">${v}</span>` + (c.avisos.length ? ` <span class="tag warn" title="${esc(c.avisos.join("\n"))}">⚠ conferir</span>` : "");
     if (cc[0]==="n") t = `${v}<button class="btn btnEd" data-ed="${v}" title="Editar o ciclo ${v}" aria-label="Editar o ciclo ${v}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 2.5l2.5 2.5L5.5 13H3v-2.5z"/></svg></button>`;
     return `<td>${t}</td>`;}).join("")}</tr>`).join("")}</tbody>`;
   $("#tab").querySelectorAll("[data-ed]").forEach(b => b.onclick = () => abrirCiclo(+b.dataset.ed));
@@ -1237,7 +1239,7 @@ function abrirCiclo(n){
     const outro = ult && bats.length === 2 ? bats.find(b => b !== ult.bat) : ult?.bat;
     d = {numero:(ult?.n || 0) + 1, batelao:outro || "", bacia:ult?.bacia || "NORTE", cota:ult?.cota ?? null, notas:[], correcoes:[]};
   }
-  CIC = {novo: !c, antes: c ? d : null, extra: {notas: d.notas || [], correcoes: d.correcoes || []}};
+  CIC = {novo: !c, antes: c ? d : null, extra: {notas: d.notas || [], correcoes: d.correcoes || []}, visto: {novo: !c, em: c?.orig?.em}};
   const f = $("#fCiclo");
   CAMPOS_CIC.forEach(k => { f.elements[k].value = d[k] ?? ""; });
   f.elements.numero.readOnly = !!c;
@@ -1306,7 +1308,7 @@ async function salvarCiclo(){
   if (!alterados.length) { $("#dlgCiclo").close(); $("#cicRes").textContent = `Ciclo ${d.numero}: nada mudou.`; return; }
   const b = $("#btnCicSalvar"); b.disabled = true; b.textContent = "Salvando…";
   try {
-    await window.FB.salvarCiclo(doc, alterados);
+    await window.FB.salvarCiclo(doc, alterados, CIC.visto);
     $("#dlgCiclo").close();
     await recarregarDoFirebase();
     $("#cicRes").innerHTML = `<span class="ok">Ciclo ${d.numero} salvo</span> (${alterados.map(esc).join(", ")}).`;

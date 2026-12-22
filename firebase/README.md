@@ -86,7 +86,7 @@ O resumo público leva, de cada atividade de dragagem, só bacia, datas da basel
 Cronograma e seus gráficos continuam restritos. Ele é regravado a cada publicação do cronograma.
 
 **Não publique `cronograma_dragagem.js` junto com o site**: arquivo estático é público e o
-cronograma é restrito. (`dados_dragagem.js` só tem o que o Painel já mostra.)
+cronograma é restrito. (`dados_dragagem.js` só leva o que o Painel mostra: sem divergências, notas, correções nem nomes de planilhas.)
 
 Se o Firebase estiver vazio ou fora do ar, a página usa `dados_dragagem.js` e avisa no topo.
 

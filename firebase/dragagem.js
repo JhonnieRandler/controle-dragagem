@@ -15,8 +15,8 @@
    O painel trabalha internamente com "linhas" (o formato da planilha consolidada, igual ao
    dados_dragagem.js). Este módulo converte linhas <-> documentos nos dois sentidos. */
 import {
-  lerControle, lerColecao, lerDoc, gravarDoc, atualizarControle, substituirColecao, registrarPublicacao,
-  serverTimestamp, paraData, ouvirControle, ouvirColecao, ouvirDoc,
+  lerControle, lerColecao, lerDoc, atualizarControle, substituirColecao, registrarPublicacao, refControle, refDoc,
+  serverTimestamp, paraData, ouvirControle, ouvirColecao, ouvirDoc, transacao, acompanhar,
 } from "./controles.js";
 
 export const ID = "dragagem";
@@ -85,11 +85,14 @@ export function linhasDeCiclos(ciclos, cfg = {}) {
   return linhas;
 }
 
+/** Carimbo da última edição do ciclo (ms; null = nunca editado no painel): diz se alguém mexeu depois que a tela abriu. */
+const emMs = (c) => c.editado_em?.toMillis?.() ?? null;
 export function metaDeCiclos(ciclos, principal, afericao) {
   const pc = principal?.ciclos || {};
   return {
     arquivo: "Firebase", fontes: pc.fontes || {}, modificado: pc.gerado_em || "", aferidos_ate: pc.aferidos_ate ?? null,
-    ciclos: Object.fromEntries(ciclos.map((c) => [c.numero, { fonte: c.fonte, rdo: c.rdo, obs: c.obs_rdo, notas: c.notas || [], correcoes: c.correcoes || [] }])),
+    ciclos: Object.fromEntries(ciclos.map((c) => [c.numero, { fonte: c.fonte, rdo: c.rdo, obs: c.obs_rdo, notas: c.notas || [], correcoes: c.correcoes || [],
+      em: emMs(c) }])),
     divergencias: afericao?.divergencias || [],
   };
 }
@@ -166,15 +169,16 @@ export async function lerDragagem({ completo = false } = {}) {
   return { ...p, ...(await lerRestrito({ cronograma: true })) };
 }
 
-/** Leitura em tempo real. publico()/restrito() resolvem com os dados na primeira resposta do servidor
+/** Leitura em tempo real. publico() falha se o servidor não responder (a página usa a reserva local), mas continua
+    ouvindo: quando a conexão volta, aoMudar recebe os dados. publico()/restrito() resolvem com os dados na primeira resposta do servidor
     (substituem lerPublico/lerRestrito, sem ler duas vezes); depois de ativar(aoMudar), cada mudança
     publicada por qualquer pessoa chama aoMudar(d) com tudo atualizado (agrupado em 400 ms, para uma
     publicação de 90 ciclos virar uma atualização só). */
 export function vigiar() {
   const est = { principal: null, ciclos: [], afericao: null, atividades: [], p6: null }, paradas = [];
-  let aoMudar = null, t = null;
+  let aoMudar = null, t = null, caiu = false, mudou = false;     // mudou: chegou algo antes de ativar()
   const dados = () => (est.principal ? { ...est } : { principal: null, ciclos: [], afericao: null, atividades: [] });
-  const avisar = () => { if (!aoMudar) return; clearTimeout(t); t = setTimeout(() => aoMudar(dados()), 400); };
+  const avisar = () => { if (!aoMudar) { mudou = true; return; } clearTimeout(t); t = setTimeout(() => aoMudar(dados()), 400); };
   const parte = (nome, assinar) => new Promise((ok, falha) => {
     let primeira = true;
     paradas.push(assinar(
@@ -183,19 +187,25 @@ export function vigiar() {
     ));
   });
   return {
-    publico: () => Promise.all([
-      parte("principal", (cb, e) => ouvirControle(ID, cb, e)),
-      parte("ciclos", (cb, e) => ouvirColecao(ID, "ciclos", "numero", cb, e)),
-    ]).then(dados),
+    publico: () => Promise.race([
+      Promise.all([
+        parte("principal", (cb, e) => ouvirControle(ID, cb, e)),
+        parte("ciclos", (cb, e) => ouvirColecao(ID, "ciclos", "numero", cb, e)),
+      ]).then(() => { if (caiu) avisar(); return dados(); }),
+      new Promise((_, falha) => addEventListener("sem-conexao", () => { caiu = true; falha(new Error("sem conexão com o servidor")); }, { once: true })),
+    ]),
     restrito: ({ cronograma = false, afericao = false } = {}) => Promise.all([
       afericao && parte("afericao", (cb, e) => ouvirDoc(ID, "registros", "afericao", cb, e)),
       cronograma && parte("atividades", (cb, e) => ouvirColecao(ID, "cronograma", "ordem", cb, e)),
       cronograma && parte("p6", (cb, e) => ouvirDoc("cronograma", "cronograma", "atividades", cb, e)).catch((e) => console.warn("Cronograma comum:", e)),
     ]).then(dados),
-    ativar: (fn) => { aoMudar = fn; },
+    ativar: (fn) => { aoMudar = fn; if (mudou) avisar(); },
     parar: () => { clearTimeout(t); paradas.splice(0).forEach((f) => f()); },
   };
 }
+
+/** Lista de batimetrias em texto comparável (para saber se alguém publicou outra). */
+const batTexto = (l) => JSON.stringify((l || []).map((b) => [b.data, b.volume, b.tipo || "acumulado", b.obs || null]));
 
 /** Coloca o que veio do Firestore nas variáveis globais que o painel (painel/app.js) usa. */
 export function aplicarNoPainel(d, completo) {
@@ -212,6 +222,7 @@ export function aplicarNoPainel(d, completo) {
   window.BATIMETRIAS = Array.isArray(p.batimetrias)
     ? p.batimetrias.map((b) => ({ data: isoSerial(b.data), volume: b.volume, tipo: b.tipo || "acumulado", obs: b.obs || "" }))
     : undefined;
+  window.BATIMETRIAS_VISTAS = batTexto(p.batimetrias);
   // última atualização = o carimbo mais recente entre a publicação dos ciclos, a do resumo e a edição de cada ciclo
   const ult = [p.ciclos?.publicado_em, p.atualizado_em, ...d.ciclos.map((c) => c.editado_em)]
     .map(paraData).filter(Boolean).reduce((a, b) => (b > a ? b : a), null);
@@ -226,7 +237,7 @@ const nomeDoc = (c) => String(c.numero).padStart(4, "0");
 /** Publica o cronograma (formato window.CRONOGRAMA) e o resumo usado pela página de leitura. */
 export async function publicarCronograma(cr) {
   if (!cr?.atividades?.length) throw new Error("cronograma vazio");
-  const r = await substituirColecao(ID, "cronograma", cronogramaParaDocs(cr), (a) => a.id);
+  const r = await acompanhar(substituirColecao(ID, "cronograma", cronogramaParaDocs(cr), (a) => a.id));
   await atualizarControle(ID, {
     ...INFO,
     cronograma: { fonte: cr.fonte || null, memoria: cr.memoria || null, data_status: serialIso(cr.data_status), publicado_em: serverTimestamp() },
@@ -237,23 +248,36 @@ export async function publicarCronograma(cr) {
 }
 
 /** Grava um ciclo lançado/editado no painel (documento completo, fonte "manual").
-    alterados = nomes dos campos que mudaram (vai para o histórico de publicações). */
-export async function salvarCiclo(ciclo, alterados = []) {
+    alterados = nomes dos campos que mudaram (vai para o histórico de publicações).
+    visto = { novo, em }: como o ciclo estava quando a tela abriu; se mudou no servidor, recusa em vez de sobrescrever. */
+export async function salvarCiclo(ciclo, alterados = [], visto = {}) {
   if (!(ciclo.numero > 0)) throw new Error("número do ciclo inválido");
   const doc = { ...ciclo, fonte: "manual", editado_em: serverTimestamp() };
   Object.keys(doc).forEach((k) => doc[k] === undefined && (doc[k] = null));
-  await gravarDoc(ID, "ciclos", nomeDoc(ciclo), doc);
-  const total = (await lerColecao(ID, "ciclos")).length;
-  await atualizarControle(ID, { ciclos: { total, publicado_em: serverTimestamp() } });   // merge: mantém os outros campos
-  await registrarPublicacao(ID, { tipo: "ciclo", numero: ciclo.numero, rdo: ciclo.rdo || null, campos: alterados, arquivos: [] });
-  return { total };
+  const ref = refDoc(ID, "ciclos", nomeDoc(ciclo));
+  return transacao(async (tx) => {
+    const atual = await tx.get(ref), principal = await tx.get(refControle(ID));
+    if (atual.exists() && (visto.novo || emMs(atual.data()) !== visto.em)) throw new Error(visto.novo
+      ? `o ciclo ${ciclo.numero} já foi lançado por outra pessoa; recarregue a página`
+      : `outra pessoa alterou o ciclo ${ciclo.numero} depois que você abriu; nada foi gravado. Feche, confira os dados novos e edite de novo`);
+    const total = (principal.data()?.ciclos?.total || 0) + (atual.exists() ? 0 : 1);
+    tx.set(ref, doc);
+    tx.set(refControle(ID), { ciclos: { total, publicado_em: serverTimestamp() }, atualizado_em: serverTimestamp() }, { merge: true });
+    registrarPublicacao(ID, { tipo: "ciclo", numero: ciclo.numero, rdo: ciclo.rdo || null, campos: alterados, arquivos: [] }, tx);
+    return { total };
+  });
 }
 
-/** Grava a lista de batimetrias ([{data "AAAA-MM-DD", volume, tipo "acumulado"|"periodo", obs}]). */
-export async function salvarBatimetrias(lista) {
-  await atualizarControle(ID, { batimetrias: lista });
-  await registrarPublicacao(ID, { tipo: "batimetrias", quantidade: lista.length, arquivos: [] });
-  return { total: lista.length };
+/** Grava a lista de batimetrias ([{data "AAAA-MM-DD", volume, tipo "acumulado"|"periodo", obs}]).
+    vistas = window.BATIMETRIAS_VISTAS de quando a tela leu a lista; se outra foi publicada, recusa. */
+export async function salvarBatimetrias(lista, vistas) {
+  return transacao(async (tx) => {
+    const p = await tx.get(refControle(ID));
+    if (batTexto(p.data()?.batimetrias) !== vistas) throw new Error("outra pessoa alterou as batimetrias; nada foi gravado. Recarregue a página e refaça a mudança");
+    tx.set(refControle(ID), { batimetrias: lista, atualizado_em: serverTimestamp() }, { merge: true });
+    registrarPublicacao(ID, { tipo: "batimetrias", quantidade: lista.length, arquivos: [] }, tx);
+    return { total: lista.length, vistas: batTexto(lista) };
+  });
 }
 
 export { lerControle, paraData, fmtData };

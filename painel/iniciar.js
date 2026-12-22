@@ -51,7 +51,7 @@ async function iniciar() {
     // reserva local: só os ciclos (o cronograma não fica em arquivo público)
     try { await script("dados_dragagem.js"); } catch (e) { /* sem arquivo local */ }
     if (window.DRAGAGEM_PADRAO)
-      window.FONTE_DADOS = `Dados de reserva — ${erro ? "servidor indisponível" : "nada publicado ainda"}`;
+      window.FONTE_DADOS = erro ? `Sem conexão com o servidor: dados antigos, de ${window.DRAGAGEM_PADRAO.meta.modificado}` : "Dados de reserva — nada publicado ainda";
   }
   if (edicao) {
     window.FB = { ...DR, origem: doFirebase ? "firebase" : "local", erro, principal: d?.principal || null };
@@ -62,13 +62,14 @@ async function iniciar() {
   await script(comV("painel/app.js"));
   await script(comV("painel/relatorio.js"));
   if (edicao) await script(comV("painel/importar.js"));
-  if (doFirebase) vigia.ativar((nd) => {     // alguém publicou: todos recebem sem recarregar a página
+  let faltaRestrito = !doFirebase && verCron;      // abriu sem conexão: a parte restrita é lida quando ela voltar
+  vigia.ativar(async (nd) => {               // alguém publicou: todos recebem sem recarregar a página
     if (!nd.principal || !nd.ciclos.length) return;
+    if (faltaRestrito) { faltaRestrito = false; nd = await vigia.restrito({ cronograma: true }).catch(() => nd); }
     DR.aplicarNoPainel(nd, verCron);
     if (window.FB) Object.assign(window.FB, { principal: nd.principal, origem: "firebase", erro: null });
     window.aoAtualizarDados?.();
   });
-  else vigia.parar();
   const conta = await import(comV("./conta.js"));
   conta.montar(ses, { comV });
   ligarAnalytics().catch(() => {});
