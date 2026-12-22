@@ -17,7 +17,7 @@
 import {
   lerControle, lerColecao, lerDoc, atualizarControle, substituirColecao, registrarPublicacao, refControle, refDoc,
   serverTimestamp, paraData, ouvirControle, ouvirColecao, ouvirDoc, transacao, acompanhar,
-} from "./controles.js";
+} from "../../controles/firebase/controles.js";
 
 export const ID = "dragagem";
 const INFO = {

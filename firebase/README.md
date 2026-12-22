@@ -6,10 +6,11 @@ Banco: **Cloud Firestore**, `(default)`. SDK web 13.4.0 (gstatic), sem build.
 
 | Arquivo | Para quê | Reutilizável? |
 |---|---|---|
-| `firebase-init.js` | configuração do app, `db` (Firestore) e Analytics opcional | sim — igual em qualquer aplicação |
-| `controles.js` | funções genéricas: ler/gravar o controle, substituir coleção inteira em lotes, histórico | sim |
+| `../../controles/firebase/firebase-init.js` | configuração do app, `db` (Firestore) e Analytics opcional | cópia única, usada por todos os sites |
+| `../../controles/firebase/controles.js` | funções genéricas: ler/gravar o controle, substituir coleção inteira em lotes, histórico | idem |
+| `../../controles/firebase/conta.js` | login Google e lista de acessos | idem |
 | `dragagem.js` | mapeamento do controle de dragagem (linhas da planilha ⇄ documentos) | não — modelo para outros controles |
-| `firestore.rules` | regras de acesso (colar no console) | sim |
+| `../../controles/firebase/firestore.rules` e `firestore.indexes.json` | regras de acesso e índices do banco | idem |
 
 ## Organização do banco
 
@@ -69,9 +70,9 @@ o público, por bacia e batelão. Código em `painel/relatorio.js`.
 
 O login usa o botão do Google Identity Services (`accounts.google.com/gsi/client`) e entrega o token
 ao Firebase (`signInWithCredential`), sem passar por `otws-csd.firebaseapp.com` (bloqueado na rede da
-empresa). Cliente OAuth: "Web client (auto created by Google Service)", id em `firebase/conta.js`.
+empresa). Cliente OAuth: "Web client (auto created by Google Service)", id em `controles/firebase/conta.js`.
 
-A página só esconde abas; **quem protege os dados são as regras** (`firestore.rules`): sem o papel
+A página só esconde abas; **quem protege os dados são as regras** (`controles/firebase/firestore.rules`): sem o papel
 certo o Firestore recusa a leitura do cronograma/aferição e qualquer gravação, mesmo que alguém
 altere o HTML. O cronograma e a aferição só são baixados para quem tem acesso. `secret.html` só
 redireciona para o `index.html`.
@@ -100,7 +101,7 @@ relativos, então funciona nessa subpasta; `.nojekyll` desliga o Jekyll do Pages
 3. Google Cloud › Google Auth Platform › Clientes › Web client › Origens JavaScript autorizadas:
    `https://jhonnierandler.github.io` e `http://localhost:8765` (teste local).
 4. Google Cloud › Google Auth Platform › Público-alvo: **Em produção**, tipo Externo.
-5. Firestore Database › Regras: cole `firestore.rules` › Publicar.
+5. Firestore Database › Regras: cole `controles/firebase/firestore.rules` › Publicar.
 
 Obs.: este projeto não aceita personalizar os modelos de e-mail do Firebase
 (`EMAIL_TEMPLATE_UPDATE_NOT_ALLOWED`, só o suporte do Firebase libera) — um dos motivos da troca
@@ -108,10 +109,10 @@ para o login Google.
 
 ## Novo controle (outra aplicação)
 
-1. Copie `firebase-init.js` e `controles.js`.
+1. Use os arquivos comuns de `../controles/` (login, banco, visual), como os outros sites; não copie.
 2. Crie `<controle>.js` com o mapeamento, usando `atualizarControle`, `substituirColecao`,
    `gravarDoc`, `lerColecao` e `registrarPublicacao` com o id do controle.
-3. Inclua o id em `escritaAberta` (ou na regra com login) em `firestore.rules` e publique as regras.
+3. Inclua o id em `escritaAberta` (ou na regra com login) em `controles/firebase/firestore.rules` e publique as regras.
 
 ## Cache do navegador
 

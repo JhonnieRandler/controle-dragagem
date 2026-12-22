@@ -8,27 +8,14 @@
    3. injeta o corpo (painel/corpo.html), carrega painel/app.js e os extras do modo.
    O modo só decide o que aparece: as regras do Firestore recusam no servidor qualquer leitura ou
    gravação sem o papel certo, mesmo que alguém altere a página pelo "inspecionar". */
-import { ligarAnalytics } from "../firebase/firebase-init.js";
+import { ligarAnalytics } from "../../controles/firebase/firebase-init.js";
+import { lerSessao, script, carregarXLSX } from "../../controles/js/sessao.js";
+import "../../controles/js/teclado.js";
+import { montar as montarConta } from "../../controles/js/conta.js";
 import * as DR from "../firebase/dragagem.js";
 
 const V = new URL(import.meta.url).searchParams.get("v");            // versão (ver importmap no HTML)
 const comV = (u) => (V ? `${u}?v=${V}` : u);
-const script = (src) => new Promise((ok, erro) => {
-  const s = document.createElement("script");
-  s.src = src; s.onload = ok; s.onerror = () => erro(new Error("não foi possível carregar " + src));
-  document.body.appendChild(s);
-});
-const XLSX_URL = "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js";
-// quem nunca entrou neste navegador não baixa o módulo de login (página pública mais leve)
-const MARCA_CONTA = "dragagem.conta";                 // mesma chave em painel/conta.js
-const jaEntrou = () => { try { return localStorage.getItem(MARCA_CONTA) === "1"; } catch (e) { return false; } };
-
-async function lerSessao() {
-  if (!jaEntrou()) return { email: null, papel: null, verificado: false };
-  try { return await (await import("../firebase/conta.js")).sessao(); }
-  catch (e) { console.warn("Login:", e); return { email: null, papel: null, verificado: false, erro: e }; }
-}
-
 async function iniciar() {
   // o esqueleto (painel/esqueleto.js) fica na tela até os dados chegarem
   const corpoP = fetch(comV("painel/corpo.html"), { cache: "no-cache" }).then((r) => r.text());
@@ -55,7 +42,7 @@ async function iniciar() {
   }
   if (edicao) {
     window.FB = { ...DR, origem: doFirebase ? "firebase" : "local", erro, principal: d?.principal || null };
-    await script(XLSX_URL).catch((e) => console.warn(e));       // leitura das planilhas (aba Atualizar dados)
+    window.carregarXLSX = carregarXLSX;       // planilhas (aba Atualizar dados): baixado só na hora de usar
   }
 
   document.getElementById("app").innerHTML = await corpoP;
@@ -70,8 +57,7 @@ async function iniciar() {
     if (window.FB) Object.assign(window.FB, { principal: nd.principal, origem: "firebase", erro: null });
     window.aoAtualizarDados?.();
   });
-  const conta = await import(comV("./conta.js"));
-  conta.montar(ses, { comV });
+  montarConta(ses);
   ligarAnalytics().catch(() => {});
 }
 

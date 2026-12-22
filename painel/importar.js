@@ -10,6 +10,7 @@ const IMP = { ciclos: null, cron: null };
 async function abrirXlsx(input) {
   const f = input.files[0];
   if (!f) return null;
+  await carregarXLSX();
   return { nome: f.name, wb: XLSX.read(await f.arrayBuffer(), { type: "array" }) };
 }
 /** linhas da aba com índice = linha do Excel - 1 e coluna = coluna do Excel - 1 (a partir de A1) */
@@ -56,7 +57,8 @@ const HORAS_IMP = new Set(HORAS_CIC.map(([k]) => k));
 const semAcento = (t) => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\(.*?\)/g, "").trim();
 const CHAVE_COL = Object.fromEntries(COLS_IMP.map(([k, n]) => [semAcento(n), k]));
 
-$("#btnModelo").onclick = () => {
+$("#btnModelo").onclick = async () => {
+  try { await carregarXLSX(); } catch (e) { return alert("É necessário internet para gerar a planilha."); }
   const ciclos = [...S.dados.ciclos].sort((a, b) => a.n - b.n).map(docDoCiclo);
   const ws = XLSX.utils.aoa_to_sheet([COLS_IMP.map(([, n]) => n),
     ...ciclos.map((d) => COLS_IMP.map(([k]) => (HORAS_IMP.has(k) ? isoS(d[k]) : d[k]) ?? null))]);
@@ -204,7 +206,7 @@ $("#btnPubCron").onclick = async () => {
     msg("#resCron", `Publicado: ${r.gravados} atividades${r.removidos ? `, ${r.removidos} removidas` : ""}. Recarregando…`, "ok");
     if (IMP.cron) setTimeout(() => location.reload(), 1200);
     else { FB.principal = await FB.lerControle(FB.ID); statusFirebase(); }
-  } catch (e) { console.error(e); msg("#resCron", "Falha ao publicar: " + esc(e.message) + (/permission/i.test(e.message) ? " — confira as regras do Firestore (firebase/firestore.rules)." : ""), "erro"); statusFirebase(); }
+  } catch (e) { console.error(e); msg("#resCron", "Falha ao publicar: " + esc(e.message) + (/permission/i.test(e.message) ? " — confira as regras do Firestore (controles/firebase/firestore.rules)." : ""), "erro"); statusFirebase(); }
 };
 
 statusFirebase();

@@ -265,9 +265,12 @@ function render(){
   const nAtivos = [S.bacia, S.bat, S.cota].filter(Boolean).length + (S.vol === "nom") + (S.ref !== "ini");
   $("#filtrosResumo").textContent = `${fDataC(S.de)} a ${fDataC(S.ate)} · por ${S.grupo === "mes" ? "mês" : S.grupo}${nAtivos ? ` · ${nAtivos} filtro${nAtivos > 1 ? "s" : ""}` : ""}`;
   const cs = filtrados();
-  S.janela = janelaProd(); renderKpis(cs); renderCharts(cs); prepararReplay(); renderMapa(); renderDetalhe(); renderGantt(cs);
-  if (VER_CRON) { renderCronograma(); renderFases(); }
-  if (EDICAO) { renderAlertas(); renderBatimetrias(); renderTabela(cs); }
+  S.janela = janelaProd();
+  // só a aba aberta é desenhada; as outras, quando a pessoa entra nelas (abrirTela chama render)
+  const aberta = sel => { const el = $(sel); return el && !el.hidden; };
+  if (aberta("#telaPainel")) { renderKpis(cs); renderCharts(cs); prepararReplay(); renderMapa(); renderDetalhe(); renderGantt(cs); }
+  if (VER_CRON && aberta("#telaCron")) { renderCronograma(); renderFases(); }
+  if (EDICAO) { renderAlertas(); if (aberta("#telaDados")) { renderBatimetrias(); renderTabela(cs); } }
 }
 
 function renderAlertas(){
@@ -1051,7 +1054,7 @@ function renderMapaReal(){
     const hoje = dia != null && ag1 && ag1.ciclos.some(cc => Math.floor(refData(cc)) === dia);
     const sel = S.sel === q;
     const corTxt = ag1 ? (luz(fill) < 0.2 ? "#fff" : "#0b1a2e") : "var(--muted)";
-    o += `<g class="cel" data-q="${q}"><path d="${dCel}" stroke-linejoin="round" fill="${fill}" stroke="${hoje||sel ? "var(--ink)" : "var(--cell-line)"}" stroke-width="${hoje||sel ? 1.2 : .4}"/></g>`;
+    o += `<g class="cel" data-q="${q}" role="button" aria-label="Quadrante ${q}"><path d="${dCel}" stroke-linejoin="round" fill="${fill}" stroke="${hoje||sel ? "var(--ink)" : "var(--cell-line)"}" stroke-width="${hoje||sel ? 1.2 : .4}"/></g>`;
     rot += `<text x="${cx.toFixed(1)}" y="${(cy+1.4).toFixed(1)}" text-anchor="middle" font-size="${JUNC(q) ? 3 : 3.6}" fill="${corTxt}" pointer-events="none" ${ag1||noDado.has(q)?"":'opacity=".45"'}>${q}</text>`;
   });
   o += rot + rotulosMapa() + `</g>` + norteEscala();
@@ -1062,7 +1065,7 @@ function renderMapaReal(){
     <span><i style="background:color-mix(in srgb,var(--brand) 6%,var(--card));border:1px solid var(--muted)"></i>Talude</span>
     ${(window.MAPA_BASE.camadas.antigas||[]).length ? '<span><i style="border:1px dotted var(--ink);opacity:.5"></i>Limite do plano anterior</span>' : ""}
     ${window.MAPA_FUNDO ? "" : '<span><i style="background:var(--cell-line)"></i>Cais</span>'}    ${dia!=null?'<span><i style="border:2px solid var(--ink)"></i>dragado no dia</span>':""}</div>`;
-  $("#mapa").innerHTML = `<div class="mapaZoom"><svg viewBox="${x0} ${y0} ${x1-x0} ${y1-y0}" font-family="Segoe UI,Arial,sans-serif">${o}</svg>
+  $("#mapa").innerHTML = `<div class="mapaZoom"><svg tabindex="0" data-setas=".cel" aria-label="Mapa dos quadrantes: setas andam entre eles, Enter mostra o detalhe" viewBox="${x0} ${y0} ${x1-x0} ${y1-y0}" font-family="Segoe UI,Arial,sans-serif">${o}</svg>
     <div class="zbtn"><button class="btn" id="zMais" title="Aproximar" aria-label="Aproximar">+</button><button class="btn" id="zMenos" title="Afastar" aria-label="Afastar">−</button><button class="btn" id="zReset" title="Ver tudo" aria-label="Ver tudo">⤢</button><span id="zNivel"></span></div></div>` + lgH;
   ligarZoom($("#mapa svg"), [x0, y0, x1-x0, y1-y0]);
   const met = {vol:"volume", cic:"nº de ciclos", ult:"data da última dragagem", cota:"cota mais profunda"}[S.mMet];
@@ -1193,7 +1196,7 @@ function renderTabela(cs){
   const {k,d} = S.sort, col = COLS.find(c=>c[0]===k);
   const ord = [...cs].sort((a,b)=>{ const x = col[2](a), y = col[2](b); if (x==null) return 1; if (y==null) return -1; return (x>y?1:x<y?-1:0)*d; });
   $("#subTab").textContent = `${cs.length} ciclos no período · clique no cabeçalho para ordenar`;
-  $("#tab").innerHTML = `<thead><tr>${COLS.map(c=>`<th data-k="${c[0]}">${c[1]}${c[0]===k?(d>0?" ▲":" ▼"):""}</th>`).join("")}</tr></thead><tbody>${ord.map(c=>`<tr>${COLS.map(cc=>{
+  $("#tab").innerHTML = `<thead><tr>${COLS.map(c=>`<th tabindex="0" data-k="${c[0]}"${c[0]===k ? ` aria-sort="${d>0 ? "ascending" : "descending"}"` : ""}>${c[1]}${c[0]===k?(d>0?" ▲":" ▼"):""}</th>`).join("")}</tr></thead><tbody>${ord.map(c=>`<tr>${COLS.map(cc=>{
     const v = cc[2](c); let t = v==null ? "—" : cc[3] ? cc[3](v) : esc(v);
     if (cc[0]==="bat") t = `<span class="dot" style="background:var(${COR_BAT[v]||"--s-ts12"})"></span>${esc(v)}`;
     if (cc[0]==="vol" && c.estimado) t += ` <span class="tag warn" title="Volume ainda não lançado: estimado em 1.200 m³">estimado</span>`;
@@ -1356,7 +1359,7 @@ function abrirTela(t){
   const ro = on?.getBoundingClientRect(), ra = ab.getBoundingClientRect();
   if (ro && (ro.left < ra.left || ro.right > ra.right)) ab.scrollBy({left: ro.left - ra.left - (ra.width - ro.width) / 2, behavior: "smooth"});
   if (!rel && location.hash.slice(1) !== (t === "painel" ? "" : t)) history.replaceState(null, "", t === "painel" ? location.pathname : "#" + t);
-  if (t === "cronograma" && S.dados) { renderCronograma(); renderFases(); }   // gráficos desenhados com a aba visível
+  render();   // desenha a aba que acabou de abrir
 }
 if (VER_CRON) $("#abas").querySelectorAll("button").forEach(b => b.onclick = () => { abrirTela(b.dataset.t); window.scrollTo({top:0}); });
 window.addEventListener("hashchange", () => abrirTela(location.hash.slice(1)));
