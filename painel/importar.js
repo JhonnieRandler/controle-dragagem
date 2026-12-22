@@ -135,6 +135,8 @@ $("#btnLerCiclos").onclick = async () => {
   try {
     const arq = await abrirXlsx($("#arqCiclos"));
     if (!arq) return msg("#resCiclos", "Escolha a planilha de ciclos.", "erro");
+    // CSV não guarda o tipo da célula: a biblioteca lê 05/11 como 11 de maio
+    if (/\.csv$/i.test(arq.nome)) throw new Error("CSV não é aceito, porque troca o dia com o mês; salve como .xlsx");
     const lidos = lerPlanilhaCiclos(arq.wb);
     const erros = lidos.filter((l) => l.erros.length), mudancas = lidos.filter((l) => !l.erros.length && l.alterados.length);
     IMP.ciclos = { mudancas };

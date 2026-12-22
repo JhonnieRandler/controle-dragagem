@@ -76,11 +76,12 @@ export function linhasDeCiclos(ciclos, cfg = {}) {
     linhas[3][26] = "Fator de ajuste:"; linhas[3][27] = cfg.fator;
   }
   CAB.forEach((t, i) => (linhas[4][i + 1] = t));
+  // despejo com a data junto: na planilha antiga só há o horário, e o despejo pode ser mais de 24 h depois da saída
   const dia = (m) => (m == null ? null : Math.floor(m / 1440)), fr = (m) => (m == null ? null : (m % 1440) / 1440);
   for (const c of [...ciclos].sort((a, b) => a.numero - b.numero)) {
     const ini = isoMin(c.inicio_carga), fim = isoMin(c.fim_carga), sai = isoMin(c.saida), des = isoMin(c.despejo), ret = isoMin(c.retorno);
     linhas.push([null, c.bacia, c.quadrantes, c.cota, c.batelao, c.numero, dia(ini), fr(ini), dia(fim), fr(fim), null,
-      dia(sai), fr(sai), fr(des), dia(ret), fr(ret), null, null, c.volume, c.volume_ajustado]);
+      dia(sai), fr(sai), des == null ? null : des / 1440, dia(ret), fr(ret), null, null, c.volume, c.volume_ajustado]);
   }
   return linhas;
 }

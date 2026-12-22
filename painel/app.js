@@ -115,7 +115,8 @@ function interpretar(linhas){
     const dIni = lerData(c(5)), hIni = lerHora(c(6), av, "Hora início carga");
     const dFim = lerData(c(7)), hFim = lerHora(c(8), av, "Hora fim carga");
     const dSai = lerData(c(10)), hSai = lerHora(c(11), av, "Hora saída");
-    const hDes = lerHora(c(12), av, "Hora despejo");
+    const desDH = typeof c(12) === "number" && c(12) > 20000 ? c(12) : null;     // do Firebase: data e hora juntas
+    const hDes = desDH == null ? lerHora(c(12), av, "Hora despejo") : null;
     const dRet = lerData(c(13)), hRet = lerHora(c(14), av, "Hora retorno");
     if (typeof c(13) === "string") av.push(`Data de retorno digitada como texto ("${c(13)}")`);
     const t = {
@@ -124,7 +125,7 @@ function interpretar(linhas){
       sai: dSai != null && hSai != null ? dSai + hSai : null,
       ret: dRet != null && hRet != null ? dRet + hRet : null,
     };
-    t.des = t.sai != null && hDes != null ? Math.floor(t.sai) + hDes + (hDes < (t.sai % 1) ? 1 : 0) : null;
+    t.des = desDH ?? (t.sai != null && hDes != null ? Math.floor(t.sai) + hDes + (hDes < (t.sai % 1) ? 1 : 0) : null);
     const dur = (a,b,n) => { if (a == null || b == null) return null; const h = (b-a)*24;
       if (h < 0 || h > 72) { av.push(`${n}: ${fN(h,1)}h — fora do esperado, desconsiderado`); return null; } return h; };
     const q = lerQuadrantes(c(1));
@@ -469,7 +470,7 @@ function renderCharts(cs){
       scales:{x:{stacked:true, grid:{color:css("--grid")}, ticks:{color:css("--muted"), callback:v=>v+"h"}, border:{display:false}}, y:{stacked:true, grid:{display:false}, ticks:{color:css("--muted")}}}})});
   $("#tabBat").innerHTML = `<table class="ciclos"><tr><th>Batelão</th><th>Ciclos</th><th>Volume (m³)</th><th>Carga média</th><th>Ciclo médio</th><th>m³/dia</th></tr>${bats.map(b=>{
     const g = cs.filter(c=>c.bat===b), v = g.reduce((s,c)=>s+(c.vol!=null?volF(c):0),0);
-    return `<tr><td><span class="dot" style="background:var(${COR_BAT[b]||"--s-ts12"})"></span>${esc(b)}</td><td>${g.length}</td><td>${fN(v)}</td><td>${fHr(media(g.map(c=>c.h.carga)))}</td><td>${fHr(media(g.map(c=>c.h.total)))}</td><td>${fN(v/Math.max(1,Math.min(S.ate,S.max)-S.de+1))}</td></tr>`;}).join("")}</table>`;
+    return `<tr><td><span class="dot" style="background:var(${COR_BAT[b]||"--s-ts12"})"></span>${esc(b)}</td><td>${g.length}</td><td>${fN(v)}</td><td>${fHr(media(g.map(c=>c.h.carga)))}</td><td>${fHr(media(g.map(c=>c.h.total)))}</td><td>${fN(v/(S.janela?.dias || 1))}</td></tr>`;}).join("")}</table>`;
 
   // histograma carregamento
   const passo = 2, hs = cs.map(c=>c.h.carga).filter(v=>v!=null), maxH = Math.max(12, ...hs.map(h=>Math.ceil(h/passo)*passo));
@@ -1065,7 +1066,7 @@ function renderMapaReal(){
     <div class="zbtn"><button class="btn" id="zMais" title="Aproximar" aria-label="Aproximar">+</button><button class="btn" id="zMenos" title="Afastar" aria-label="Afastar">−</button><button class="btn" id="zReset" title="Ver tudo" aria-label="Ver tudo">⤢</button><span id="zNivel"></span></div></div>` + lgH;
   ligarZoom($("#mapa svg"), [x0, y0, x1-x0, y1-y0]);
   const met = {vol:"volume", cic:"nº de ciclos", ult:"data da última dragagem", cota:"cota mais profunda"}[S.mMet];
-  $("#mapaSub").textContent = `Cor = ${met} · ${S.mEsc === "acu" ? "acumulado desde o início" : "somente no período"}${dia!=null ? " · até " + fData(dia) : ""} · ${ag.size} quadrantes com dragagem`;
+  $("#mapaSub").textContent = `Cor = ${met} · ${S.mEsc === "acu" ? "acumulado desde o início" : "somente no período"}${dia!=null ? " · até " + fData(dia) : ""} · ${ag.size} quadrantes com dragagem`
     + (naoLoc.length ? ` Quadrantes fora da malha: ${naoLoc.join(", ")}.` : "");
   ligarCelulas(ag);
 }
