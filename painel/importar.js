@@ -80,13 +80,17 @@ $("#btnModelo").onclick = async () => {
 function dhCelula(v) {
   if (typeof v === "number") return sIso(v);
   const t = String(v).trim();
+  const existe = (s) => { if (sIso(isoS(s)) !== s) throw new Error(`data/hora "${t}" não existe`); return s; };   // ex.: 28/13/2026
   let m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T]+(\d{1,2}):(\d{2}))?/);
-  if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}T${(m[4] || "0").padStart(2, "0")}:${m[5] || "00"}`;
+  if (m) return existe(`${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}T${(m[4] || "0").padStart(2, "0")}:${m[5] || "00"}`);
   m = t.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T]+(\d{1,2}):(\d{2}))?/);
-  if (m) return `${m[1]}-${m[2]}-${m[3]}T${(m[4] || "0").padStart(2, "0")}:${m[5] || "00"}`;
+  if (m) return existe(`${m[1]}-${m[2]}-${m[3]}T${(m[4] || "0").padStart(2, "0")}:${m[5] || "00"}`);
   throw new Error(`data/hora "${t}" não reconhecida`);
 }
-const numCelula = (v) => { const x = typeof v === "number" ? v : +String(v).replace(/\./g, "").replace(",", "."); if (isNaN(x)) throw new Error(`"${v}" não é número`); return x; };
+/** número da célula; em texto, o ponto só é milhar se houver vírgula ou, no volume, em grupos de três ("1.200") */
+const numCelula = (v, k) => { let t = String(v).trim();
+  if (t.includes(",")) t = t.replace(/\./g, "").replace(",", "."); else if (k === "volume" && /^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
+  const x = typeof v === "number" ? v : +t; if (isNaN(x)) throw new Error(`"${v}" não é número`); return x; };
 
 /** lê a planilha e compara com os ciclos carregados: [{numero, novo, doc, alterados, erros}] */
 function lerPlanilhaCiclos(wb) {
@@ -108,7 +112,7 @@ function lerPlanilhaCiclos(wb) {
       if (k === "numero") continue;
       try {
         if (HORAS_IMP.has(k)) doc[k] = dhCelula(v);
-        else if (k === "cota" || k === "volume") doc[k] = numCelula(v);
+        else if (k === "cota" || k === "volume") doc[k] = numCelula(v, k);
         else if (k === "batelao") doc[k] = String(v).toUpperCase().replace(/\s+/g, "");
         else if (k === "quadrantes") {
           const q = lerQuadrantes(String(v)), mesmo = base && q.lista.join("/") === lerQuadrantes(base.quadrantes).lista.join("/");
@@ -122,11 +126,8 @@ function lerPlanilhaCiclos(wb) {
     doc.bacia = baciaDosQuadrantes(doc.quadrantes) ?? doc.bacia ?? null;
     const alterados = base ? CAMPOS_CIC.filter((k) => String(base[k] ?? "") !== String(doc[k] ?? "")).map((k) => NOME_CIC[k]) : ["novo ciclo"];
     if (alterados.length) {                           // linha sem mudança não é conferida de novo
-      if (!doc.batelao) erros.push("informe o batelão");
-      if (!doc.inicio_carga) erros.push("informe o início do carregamento");
-      let ant = null;                                 // cada etapa depois da anterior
-      HORAS_CIC.forEach(([k, nome]) => { const v = isoS(doc[k]); if (v == null) return;
-        if (ant && v < ant.v) erros.push(`${nome} antes de ${ant.nome.toLowerCase()}`); ant = { v, nome }; });
+      const conf = conferirCiclo(doc);
+      erros.push(...conf.erros); avisos.push(...conf.avisos);
     }
     out.push({ linha: iCab + i + 2, numero, novo: !base, visto: { novo: !base, em: carimbo.get(numero) }, doc, alterados, erros, avisos: alterados.length ? avisos : [] });
   });

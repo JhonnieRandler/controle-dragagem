@@ -94,6 +94,7 @@ function pesoBacias(quads, declarada){
   if (n) { for (const k in p) p[k] /= n; return p; }
   const ds = declarada.split(/\s*\/\s*/).filter(Boolean); ds.forEach(b => p[b] = 1 / ds.length); return p;
 }
+const VOL_CARGA = 1000;                            // m³ por carga quando ainda não há nenhuma lançada
 function interpretar(linhas){
   const cfg = {batimetria:null, acumulado:null, fator:null};
   for (const l of linhas.slice(0,8)) for (let i=0;i<l.length-1;i++) {
@@ -106,6 +107,7 @@ function interpretar(linhas){
   let h = linhas.findIndex(l => l && l.some(c => typeof c === "string" && c.trim().toUpperCase() === "BACIA"));
   const base = h >= 0 ? linhas[h].findIndex(c => typeof c === "string" && c.trim().toUpperCase() === "BACIA") : 1;
   const ciclos = [];
+  let volAnt = VOL_CARGA;                          // última carga lançada: estimativa das que ainda não têm volume
   for (let i = Math.max(h+1,0); i < linhas.length; i++) {
     const l = linhas[i] || [], c = k => l[base + k];
     const num = c(4);
@@ -131,8 +133,9 @@ function interpretar(linhas){
     const q = lerQuadrantes(c(1));
     if (q.erros.length) av.push(`Quadrante não identificado: ${q.erros.join(", ")}`);
     let vol = typeof c(17) === "number" ? c(17) : null, volAj = typeof c(18) === "number" ? c(18) : null, estimado = false;
-    if (vol == null && t.fim != null) { vol = 1200; volAj = cfg.fator ? 1200*cfg.fator : null; estimado = true;
-      if (t.ret != null) av.push("Ciclo completo sem volume lançado — estimado em 1.200 m³"); }
+    if (vol == null && t.fim != null) { vol = volAnt; volAj = cfg.fator ? vol*cfg.fator : null; estimado = true;
+      if (t.ret != null) av.push(`Ciclo completo sem volume lançado — estimado em ${fN(vol)} m³`); }
+    else if (vol != null) volAnt = vol;
     if (vol != null && volAj == null && cfg.fator) volAj = vol * cfg.fator;
     const bacia = String(c(0) ?? "").trim().toUpperCase(), pesoB = pesoBacias(q.lista, bacia);
     const bacias = ["NORTE", "SUL"].filter(b => pesoB[b]).concat(Object.keys(pesoB).filter(b => b !== "NORTE" && b !== "SUL"));
@@ -296,7 +299,7 @@ function prodPrevista(B){
 /* nota abaixo dos cards: quais batimetrias corrigem os volumes exibidos (conforme o filtro de datas) */
 function renderNotaBat(cs, corte){
   const el = $("#notaBat"); if (!el) return;
-  if (S.vol !== "aj") { el.innerHTML = `Volumes <b>nominais</b> (1.200 m³ por carga), sem correção pela batimetria.`; return; }
+  if (S.vol !== "aj") { el.innerHTML = `Volumes <b>nominais</b>, sem correção pela batimetria.`; return; }
   const P = S.dados.bat;
   if (!P || !P.per.length) { el.innerHTML = `Nenhuma batimetria cadastrada: volumes sem correção.`; return; }
   // ciclos do período filtrado + acumulado até a data de corte (card de avanço)
@@ -313,6 +316,8 @@ function renderKpis(cs){
   const volNom = comVol.reduce((s,c)=>s+c.vol*fracB(c),0);
   const J = S.janela, dias = J.dias;
   const completos = cs.filter(c => c.status === "Completo").length;
+  // m³/h: volume real das cargas ÷ horas delas (a carga já foi de 1.200 e hoje é de 1.000 m³)
+  const comHora = comVol.filter(c => c.h.carga > 0), m3h = comHora.reduce((s,c)=>s+volDe(c),0) / comHora.reduce((s,c)=>s+c.h.carga,0);
   const tCarga = media(comVol.map(c=>c.h.carga)), tTot = media(comVol.map(c=>c.h.total));
   const todos = S.dados.ciclos.filter(c => c.vol != null && c.t.ini < S.ate + 1);
   const acuAj = todos.reduce((s,c)=>s+(c.volAj ?? 0),0), acuNom = todos.reduce((s,c)=>s+c.vol,0);
@@ -334,7 +339,7 @@ function renderKpis(cs){
 
   const k = [
     ["Volume no período", fN(vol) + " m³", aj ? `nominal ${fN(volNom)} m³` : `${comVol.length} cargas`, null,
-      aj ? `Volume nominal × fator da batimetria do período de cada ciclo (média ${fN(volNom ? vol / volNom * 100 : 0,1)}%).` : "Cargas de 1.200 m³."],
+      aj ? `Volume nominal × fator da batimetria do período de cada ciclo (média ${fN(volNom ? vol / volNom * 100 : 0,1)}%).` : "Soma dos volumes lançados, sem correção."],
     ["Ciclos", fN(cs.length), `${completos} completos · ${cs.length - completos} em andamento`],
     ["Produtividade", fN(ritmo) + " m³/dia", `${dias} dias · ${fN(comVol.length / dias,2)} ciclos/dia`, null,
       `Ciclos com volume apontado, de ${fData(J.ini)} a ${fData(J.fim)} (dias corridos; dias antes do 1º ciclo não contam).`],
@@ -345,7 +350,7 @@ function renderKpis(cs){
       (B ? `baseline: <b>${fData(B.fim)}</b>` + (prev ? ` · ${Math.round(prev - B.fim) > 0 ? `+${fN(Math.round(prev - B.fim))} dias` : Math.round(prev - B.fim) < 0 ? `${fN(Math.round(B.fim - prev))} dias antes` : "no prazo"}` : "") + " · "
         : "") + (prev ? "no ritmo do período" : (ritmo > 0 ? "sem filtros de bacia/batelão/cota" : "sem produção no período")), null,
       `Término projetado: volume que falta ÷ produtividade do período${B ? `. Término da dragagem na baseline: ${fData(B.fim)}.` : "."}`],
-    ["Carregamento médio", fHr(tCarga), tCarga ? `${fN(1200 * (aj && volNom ? vol / volNom : 1) / tCarga)} m³/h` : "—"],
+    ["Carregamento médio", fHr(tCarga), m3h ? `${fN(m3h)} m³/h` : "—"],
     ["Ciclo completo médio", fHr(tTot), "carga ao retorno"],
   ];
   const tag = dPP == null ? "" : `<span class="dtag ${dPP >= 0 ? "pos" : "neg"}">${dPP >= 0 ? "+" : "−"}${fN(Math.abs(dPP),2)}% ${dPP >= 0 ? "à frente" : "atrás"}</span>`;
@@ -1179,10 +1184,12 @@ function renderBatimetrias(){
   });
   $("#batTab").querySelectorAll("[data-del]").forEach(el => el.onclick = () => { BAT.splice(+el.dataset.del, 1); aplicarBatimetrias(); render(); });
 }
+const FATOR_OK = [0.5, 1.1];                       // medido ÷ nominal esperado (até hoje, cerca de 0,83)
 function validarBatimetrias(){
   const l = [...BAT].sort((a,b) => (a.data ?? 0) - (b.data ?? 0)), erros = [];
   l.forEach((b, i) => {
     if (b.data == null) erros.push("há batimetria sem data");
+    else if (b.data > Date.now() / 864e5 + 25569) erros.push(`a batimetria de ${fData(b.data)} está no futuro`);
     if (!(b.volume > 0)) erros.push(`batimetria de ${b.data != null ? fData(b.data) : "?"} sem volume`);
     if (i && b.data != null && b.data === l[i-1].data) erros.push(`duas batimetrias em ${fData(b.data)}`);
   });
@@ -1198,6 +1205,9 @@ if (EDICAO) {
   $("#btnBatSalvar").onclick = async () => {
     const erros = validarBatimetrias(), res = $("#batRes");
     if (erros.length) { res.innerHTML = `<span class="erro">Não salvo:</span> ${erros.map(esc).join("; ")}.`; return; }
+    // um dígito a mais ou "acumulado" trocado por "período" muda o volume de todos os ciclos
+    const fora = S.dados.bat.per.filter(p => p.fator != null && (p.fator < FATOR_OK[0] || p.fator > FATOR_OK[1]));
+    if (fora.length && !confirm(`Fator fora do comum:\n\n${fora.map(p => `${fData(p.ate)}: ${fN(p.fator * 100, 1)}%`).join("\n")}\n\nConfira o volume e se ele é acumulado ou só do período. Salvar assim mesmo?`)) return;
     if (!window.FB) { res.innerHTML = `<span class="erro">Não foi possível acessar os dados publicados.</span>`; return; }
     if (!window.FB.salvarBatimetrias) { res.innerHTML = `<span class="erro">O navegador está com uma versão antiga da página em cache.</span> Recarregue com Ctrl+Shift+R e tente de novo.`; return; }
     const btn = $("#btnBatSalvar"); btn.disabled = true; res.textContent = "Salvando…";
@@ -1217,7 +1227,7 @@ function renderTabela(cs){
   $("#tab").innerHTML = `<thead><tr>${COLS.map(c=>`<th tabindex="0" data-k="${c[0]}"${c[0]===k ? ` aria-sort="${d>0 ? "ascending" : "descending"}"` : ""}>${c[1]}${c[0]===k?(d>0?" ▲":" ▼"):""}</th>`).join("")}</tr></thead><tbody>${ord.map(c=>`<tr>${COLS.map(cc=>{
     const v = cc[2](c); let t = v==null ? "—" : cc[3] ? cc[3](v) : esc(v);
     if (cc[0]==="bat") t = `<span class="dot" style="background:var(${COR_BAT[v]||"--s-ts12"})"></span>${esc(v)}`;
-    if (cc[0]==="vol" && c.estimado) t += ` <span class="tag warn" title="Volume ainda não lançado: estimado em 1.200 m³">estimado</span>`;
+    if (cc[0]==="vol" && c.estimado) t += ` <span class="tag warn" title="Volume ainda não lançado: estimado pela última carga (${fN(c.vol)} m³)">estimado</span>`;
     if (cc[0]==="status") t = `<span class="tag">${v}</span>` + (c.avisos.length ? ` <span class="tag warn" title="${esc(c.avisos.join("\n"))}">⚠ conferir</span>` : "");
     if (cc[0]==="n") t = `${v}<button class="btn btnEd" data-ed="${v}" title="Editar o ciclo ${v}" aria-label="Editar o ciclo ${v}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 2.5l2.5 2.5L5.5 13H3v-2.5z"/></svg></button>`;
     return `<td>${t}</td>`;}).join("")}</tr>`).join("")}</tbody>`;
@@ -1280,30 +1290,41 @@ function lerFormCiclo(){
   HORAS_CIC.forEach(([k]) => d[k] = f[k].value || null);
   return d;
 }
-function validarCiclo(){
-  const d = lerFormCiclo(), erros = [], avisos = [];
-  if (!(Number.isInteger(d.numero) && d.numero > 0)) erros.push("número do ciclo inválido");
-  else if (CIC?.novo && S.dados.ciclos.some(c => c.n === d.numero)) erros.push(`o ciclo ${d.numero} já existe — use o ✎ dele na tabela`);
+/** volume da última carga lançada antes do ciclo n */
+const volTipico = n => S.dados.ciclos.filter(c => c.n < n && c.vol != null && !c.estimado).sort((a,b) => b.n - a.n)[0]?.vol ?? VOL_CARGA;
+/** o que não pode ser verdade num ciclo, venha do formulário ou da planilha: {erros, avisos} */
+function conferirCiclo(d){
+  const erros = [], avisos = [], agora = Date.now() / 864e5 + 25569;
   if (!d.batelao) erros.push("informe o batelão");
   if (!d.inicio_carga) erros.push("informe o início do carregamento");
-  const q = lerQuadrantes(d.quadrantes);
-  if (!d.quadrantes) avisos.push("sem quadrante: o ciclo não aparece no mapa nem entra no filtro de bacia");
-  if (q.erros.length) avisos.push(`quadrante não reconhecido: ${q.erros.join(", ")}`);
-  const fora = q.lista.filter(x => window.MAPA_BASE?.malha && !window.MAPA_BASE.malha[x]);
-  if (fora.length) avisos.push(`quadrante fora da malha do mapa: ${fora.join(", ")}`);
-  $("#cicQuadAviso").textContent = q.erros.length || fora.length ? "Confira: " + [...q.erros, ...fora].join(", ") : "";
-  // sequência: cada horário depois do anterior; um horário sem o anterior é erro (ex.: saída sem fim de carga)
-  let ant = null;
+  let ant = null;                                  // sequência: cada horário depois do anterior, sem pular nenhum
   HORAS_CIC.forEach(([k, nome], i) => {
     const v = isoS(d[k]);
     if (v == null) return;
+    if (v > agora + 1) erros.push(`${nome} (${fData(v)}) está no futuro`);
+    else if (v < S.min - 60) erros.push(`${nome} (${fData(v)}) é anterior ao início da dragagem`);
     const falta = HORAS_CIC.slice(0, i).filter(([kk]) => !d[kk]).map(([,n]) => n.toLowerCase());
     if (falta.length) erros.push(`${nome} preenchido sem ${falta.join(", ")}`);
     if (ant && v < ant.v) erros.push(`${nome} (${fDH(v)}) antes de ${ant.nome.toLowerCase()} (${fDH(ant.v)})`);
     else if (ant && (v - ant.v) * 24 > 36) avisos.push(`${fN((v - ant.v) * 24, 1)} h entre ${ant.nome.toLowerCase()} e ${nome.toLowerCase()} — confira a data`);
     ant = {v, nome};
   });
-  if (d.despejo && d.volume == null) avisos.push("despejado sem volume: o painel estima 1.200 m³");
+  if (d.cota != null && !(d.cota < 0 && d.cota > -30)) erros.push(`cota ${fN(d.cota, 2)} impossível (use negativa, ex.: -12)`);
+  if (d.volume != null && !(d.volume > 0)) erros.push("o volume tem de ser maior que zero");
+  else if (d.volume > 1.5 * volTipico(d.numero)) avisos.push(`volume de ${fN(d.volume)} m³, bem acima da carga anterior (${fN(volTipico(d.numero))} m³)`);
+  return {erros, avisos};
+}
+function validarCiclo(){
+  const d = lerFormCiclo(), {erros, avisos} = conferirCiclo(d);
+  if (!(Number.isInteger(d.numero) && d.numero > 0)) erros.push("número do ciclo inválido");
+  else if (CIC?.novo && S.dados.ciclos.some(c => c.n === d.numero)) erros.push(`o ciclo ${d.numero} já existe — use o ✎ dele na tabela`);
+  const q = lerQuadrantes(d.quadrantes);
+  if (!d.quadrantes) avisos.push("sem quadrante: o ciclo não aparece no mapa nem entra no filtro de bacia");
+  if (q.erros.length) avisos.push(`quadrante não reconhecido: ${q.erros.join(", ")}`);
+  const fora = q.lista.filter(x => window.MAPA_BASE?.malha && !window.MAPA_BASE.malha[x]);
+  if (fora.length) avisos.push(`quadrante fora da malha do mapa: ${fora.join(", ")}`);
+  $("#cicQuadAviso").textContent = q.erros.length || fora.length ? "Confira: " + [...q.erros, ...fora].join(", ") : "";
+  if (d.despejo && d.volume == null) avisos.push(`despejado sem volume: o painel estima ${fN(volTipico(d.numero))} m³, como na carga anterior`);
   if (d.volume != null && !d.despejo) avisos.push("volume lançado antes do despejo");
   // o mesmo batelão não pode começar a carregar antes de voltar do ciclo anterior dele
   const ini = isoS(d.inicio_carga);
@@ -1344,7 +1365,7 @@ if (EDICAO) {
   const f = $("#fCiclo");
   f.addEventListener("input", e => {
     if (e.target.name === "quadrantes") f.elements.bacia.value = baciaDosQuadrantes(e.target.value) ?? (CIC?.antes?.bacia || "");
-    if (e.target.name === "despejo" && e.target.value && f.elements.volume.value === "") f.elements.volume.value = 1200;
+    if (e.target.name === "despejo" && e.target.value && f.elements.volume.value === "") f.elements.volume.value = volTipico(+f.elements.numero.value || Infinity);
     validarCiclo();
   });
   f.addEventListener("submit", e => { if (e.submitter?.value === "salvar") { e.preventDefault(); salvarCiclo(); } });
