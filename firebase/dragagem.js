@@ -1,8 +1,8 @@
 /* Controle de Dragagem no Firestore: controles/dragagem
 
    controles/dragagem                      resumo: nome, config (fator legado), batimetrias[], ciclos{total,
-                                           aferidos_ate, publicado_em}, cronograma{fonte, memoria,
-                                           data_status, publicado_em}, resumo{volume_previsto,
+                                           aferidos_ate, publicado_em}, cronograma{data_status,
+                                           publicado_em}, resumo{volume_previsto,
                                            baseline_ini, baseline_fim}  ← o que o index.html (leitura) usa
    controles/dragagem/ciclos/{0001}        um documento por ciclo (horários em "AAAA-MM-DDTHH:MM", hora local)
    controles/dragagem/cronograma/{A1240}   uma atividade do P6 por documento (datas "AAAA-MM-DD")
@@ -87,7 +87,7 @@ export function cronogramaParaDocs(cr) {
 }
 export function cronogramaDeDocs(info, docs) {
   return {
-    fonte: info?.fonte || null, memoria: info?.memoria || null, data_status: isoSerial(info?.data_status),
+    data_status: isoSerial(info?.data_status),
     atividades: docs.map(({ _id, ordem, ...a }) => { const x = { ...a }; DATAS_CR.forEach((k) => (x[k] = isoSerial(a[k]))); return x; }),
   };
 }
@@ -217,10 +217,11 @@ export async function publicarCronograma(cr) {
   const r = await acompanhar(substituirColecao(ID, "cronograma", cronogramaParaDocs(cr), (a) => a.id));
   await atualizarControle(ID, {
     ...INFO,
-    cronograma: { fonte: cr.fonte || null, memoria: cr.memoria || null, data_status: serialIso(cr.data_status), publicado_em: serverTimestamp() },
+    // documento público: o nome do arquivo de origem fica só no histórico
+    cronograma: { data_status: serialIso(cr.data_status), publicado_em: serverTimestamp() },
     resumo: resumoDoCronograma(cr),
   });
-  await registrarPublicacao(ID, { tipo: "cronograma", quantidade: cr.atividades.length, removidos: r.removidos, arquivos: [cr.fonte, cr.memoria].filter(Boolean) });
+  await registrarPublicacao(ID, { tipo: "cronograma", quantidade: cr.atividades.length, removidos: r.removidos, arquivos: [cr.fonte].filter(Boolean) });
   return { ...r, total: cr.atividades.length };
 }
 
