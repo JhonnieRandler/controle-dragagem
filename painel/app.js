@@ -509,7 +509,7 @@ function zonaDe(q){                       // quadrante -> Activity ID (critério
 const ATV = () => CR ? CR.atividades.filter(a => a.tipo === "dragagem") : [];
 /* atividades da baseline só com o necessário para a curva prevista {bacia, bl_ini, bl_fim, vol}: do cronograma (quem
    tem acesso) ou do resumo público (datas e volumes liberados pelo usuário em 04/12/2026; o resto do cronograma é restrito) */
-const baciaAtv = a => /bacia norte/i.test(a.nome || "") ? "NORTE" : /bacia sul/i.test(a.nome || "") ? "SUL" : a.bloco === "norte" ? "NORTE" : a.bloco ? "SUL" : null;
+const baciaAtv = a => /bacia norte/i.test(a.nome || "") ? "NORTE" : /bacia sul/i.test(a.nome || "") ? "SUL" : a.bloco?.startsWith("norte") ? "NORTE" : a.bloco ? "SUL" : null;
 function ATV_BL(){
   const l = CR ? ATV().map(a => ({bacia: baciaAtv(a), bl_ini: a.bl_ini, bl_fim: a.bl_fim, vol: a.vol, cp: a.cp})) : (window.RESUMO_DRAGAGEM?.baseline_atividades || []);
   return l.filter(a => a.vol > 0 && a.bl_ini != null && a.bl_fim != null);

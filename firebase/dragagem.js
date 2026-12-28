@@ -140,7 +140,7 @@ export function resumoDoCronograma(cr, emSerial = false) {
   const at = (cr?.atividades || []).filter((a) => a.tipo === "dragagem");
   const bl = at.filter((a) => a.bl_ini != null && a.bl_fim != null);
   const ini = bl.length ? Math.min(...bl.map((a) => a.bl_ini)) : null, fim = bl.length ? Math.max(...bl.map((a) => a.bl_fim)) : null;
-  const bacia = (a) => (/bacia norte/i.test(a.nome || "") ? "NORTE" : /bacia sul/i.test(a.nome || "") ? "SUL" : a.bloco === "norte" ? "NORTE" : a.bloco ? "SUL" : null);
+  const bacia = (a) => (/bacia norte/i.test(a.nome || "") ? "NORTE" : /bacia sul/i.test(a.nome || "") ? "SUL" : a.bloco?.startsWith("norte") ? "NORTE" : a.bloco ? "SUL" : null);
   const lista = bl.filter((a) => a.vol > 0).map((a) => ({ bacia: bacia(a), bl_ini: a.bl_ini, bl_fim: a.bl_fim, vol: a.vol, ...(a.cp ? { cp: a.cp } : {}) }));
   const r = { volume_previsto: at.reduce((s, a) => s + (a.vol || 0), 0) || null, baseline_ini: ini, baseline_fim: fim, baseline_atividades: lista };
   if (!emSerial) return { ...r, baseline_ini: serialIso(ini), baseline_fim: serialIso(fim),
