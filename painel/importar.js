@@ -107,7 +107,7 @@ function lerPlanilhaCiclos(wb) {
     const numero = cel.numero != null ? +cel.numero : NaN;
     if (!(Number.isInteger(numero) && numero > 0)) return out.push({ linha: iCab + i + 2, numero: cel.numero ?? "—", erros: ["número do ciclo inválido"], alterados: [] });
     if (vistos.has(numero)) erros.push("ciclo repetido na planilha"); vistos.add(numero);
-    const base = atuais.get(numero), doc = { ...(base || { numero, notas: [], correcoes: [] }) };
+    const base = atuais.get(numero), doc = { ...(base || { numero }) };
     for (const [k, v] of Object.entries(cel)) {
       if (k === "numero") continue;
       try {
@@ -164,16 +164,13 @@ $("#btnPubCiclos").onclick = async () => {
   const ls = IMP.ciclos?.mudancas || [];
   if (!ls.length) return;
   const b = $("#btnPubCiclos"); b.disabled = true;
-  const agora = new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
   const total = ls.length; let ok = 0;
   try {
     // shortcut: grava um ciclo por vez (como o formulário); para centenas de ciclos, trocar por gravação em lote
     while (ls.length) {                       // o que já foi gravado sai da lista: repetir continua de onde parou
       const l = ls[0];
       msg("#resCiclos", `Publicando ${ok + 1} de ${total}…`);
-      const notas = (l.doc.notas || []).filter((x) => !/no painel em|importado em/i.test(x));
-      notas.push(`Importado em ${agora}` + (l.doc.rdo ? ` (RDO ${l.doc.rdo})` : ""));
-      await FB.salvarCiclo({ ...l.doc, volume_ajustado: null, notas, correcoes: l.doc.correcoes || [] }, l.alterados, l.visto);
+      await FB.salvarCiclo({ ...l.doc, volume_ajustado: null }, l.alterados, l.visto);
       ls.shift(); ok++;
     }
     IMP.ciclos = null;

@@ -10,6 +10,7 @@
                                            pesos de todas as atividades do P6): se for mais novo, substitui datas e
                                            pesos das atividades acima pelo ID (volumes e memória continuam daqui)
    controles/dragagem/registros/afericao   divergências aferido × produção
+   controles/dragagem/registros/notas_ciclos  notas e correções internas dos ciclos até 28/12/2026 (ciclos é público, não pôr lá)
    controles/dragagem/publicacoes/{auto}   histórico
 
    O painel trabalha internamente com "linhas" (o formato da planilha consolidada, igual ao
@@ -62,7 +63,7 @@ export function ciclosDeLinhas(linhas, meta) {
       inicio_carga: minIso(dm(l[6], l[7])), fim_carga: minIso(dm(l[8], l[9])), saida: minIso(sai),
       despejo: minIso(des), retorno: minIso(dm(l[14], l[15])),
       volume: typeof l[18] === "number" ? l[18] : null, volume_ajustado: typeof l[19] === "number" ? l[19] : null,
-      fonte: o.fonte ?? null, rdo: o.rdo ?? null, obs_rdo: o.obs ?? null, notas: o.notas || [], correcoes: o.correcoes || [],
+      fonte: o.fonte ?? null, rdo: o.rdo ?? null, obs_rdo: o.obs ?? null,
     };
   });
 }
@@ -92,8 +93,7 @@ export function metaDeCiclos(ciclos, principal, afericao) {
   const pc = principal?.ciclos || {};
   return {
     arquivo: "Firebase", fontes: pc.fontes || {}, modificado: pc.gerado_em || "", aferidos_ate: pc.aferidos_ate ?? null,
-    ciclos: Object.fromEntries(ciclos.map((c) => [c.numero, { fonte: c.fonte, rdo: c.rdo, obs: c.obs_rdo, notas: c.notas || [], correcoes: c.correcoes || [],
-      em: emMs(c) }])),
+    ciclos: Object.fromEntries(ciclos.map((c) => [c.numero, { fonte: c.fonte, rdo: c.rdo, obs: c.obs_rdo, em: emMs(c) }])),
     divergencias: afericao?.divergencias || [],
   };
 }
@@ -272,7 +272,7 @@ export async function salvarCiclo(ciclo, alterados = [], visto = {}) {
     return { total };
   });
 }
-const SEM_HIST = ["notas", "correcoes", "volume_ajustado"];
+const SEM_HIST = ["volume_ajustado"];
 
 /** Exclui um ciclo lançado por engano; o documento inteiro fica no histórico (publicacoes, campo antes). */
 export async function excluirCiclo(numero, visto = {}) {

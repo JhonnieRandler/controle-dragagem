@@ -1252,12 +1252,12 @@ const NOME_CIC = {numero:"Ciclo", batelao:"Batelão", rdo:"RDO", quadrantes:"Qua
   ...Object.fromEntries(HORAS_CIC)};
 const sIso = s => s == null ? null : window.FB.minIso(Math.round(s * 1440));          // serial (dias) -> "AAAA-MM-DDTHH:MM"
 const isoS = v => v ? window.FB.isoMin(v) / 1440 : null;
-let CIC = null;                                    // {novo, antes (documento original), extra}
+let CIC = null;                                    // {novo, antes (documento original), visto}
 
 function docDoCiclo(c){
   return {numero:c.n, batelao:c.bat || null, rdo:c.orig?.rdo ?? null, quadrantes:c.quadTxt || null, bacia:c.bacia || null, cota:c.cota,
     inicio_carga:sIso(c.t.ini), fim_carga:sIso(c.t.fim), saida:sIso(c.t.sai), despejo:sIso(c.t.des), retorno:sIso(c.t.ret),
-    volume:c.estimado ? null : c.vol, obs_rdo:c.orig?.obs ?? null, notas:c.orig?.notas || [], correcoes:c.orig?.correcoes || []};
+    volume:c.estimado ? null : c.vol, obs_rdo:c.orig?.obs ?? null};
 }
 function baciaDosQuadrantes(txt){
   const bl = new Set(lerQuadrantes(txt).lista.map(baciaQ).filter(Boolean));
@@ -1271,9 +1271,9 @@ function abrirCiclo(n){
   else {                                           // novo: próximo número, o outro batelão, mesmo local do último ciclo
     const ult = [...cs].sort((a,b) => b.n - a.n)[0], bats = [...new Set(cs.map(x => x.bat))].sort();
     const outro = ult && bats.length === 2 ? bats.find(b => b !== ult.bat) : ult?.bat;
-    d = {numero:(ult?.n || 0) + 1, batelao:outro || "", bacia:ult?.bacia || "NORTE", cota:ult?.cota ?? null, notas:[], correcoes:[]};
+    d = {numero:(ult?.n || 0) + 1, batelao:outro || "", bacia:ult?.bacia || "NORTE", cota:ult?.cota ?? null};
   }
-  CIC = {novo: !c, antes: c ? d : null, extra: {notas: d.notas || [], correcoes: d.correcoes || []}, visto: {novo: !c, em: c?.orig?.em}};
+  CIC = {novo: !c, antes: c ? d : null, visto: {novo: !c, em: c?.orig?.em}};
   const f = $("#fCiclo");
   CAMPOS_CIC.forEach(k => { f.elements[k].value = d[k] ?? ""; });
   f.elements.numero.readOnly = !!c; $("#btnCicExcluir").hidden = !c;
@@ -1353,10 +1353,7 @@ async function recarregarDoFirebase(){
 async function salvarCiclo(){
   const {d, erros} = validarCiclo(); if (erros.length) return;
   if (CIC.novo && d.numero !== proximoCiclo() && !confirm(`O próximo ciclo é o ${proximoCiclo()}, e você digitou ${d.numero}.\n\nSalvar como ciclo ${d.numero} mesmo assim?`)) return;
-  const agora = new Date().toLocaleString("pt-BR", {dateStyle:"short", timeStyle:"short"});
-  const notas = (CIC.extra.notas || []).filter(x => !/produção|posterior à aferição|no painel em/i.test(x));
-  notas.push(`${CIC.novo ? "Lançado" : "Editado"} no painel em ${agora}` + (d.rdo ? ` (RDO ${d.rdo})` : ""));
-  const doc = {...d, volume_ajustado: null, notas, correcoes: CIC.extra.correcoes || []};
+  const doc = {...d, volume_ajustado: null};
   const alterados = CIC.antes ? CAMPOS_CIC.filter(k => String(CIC.antes[k] ?? "") !== String(doc[k] ?? "")).map(k => NOME_CIC[k]) : ["novo ciclo"];
   if (!alterados.length) { $("#dlgCiclo").close(); $("#cicRes").textContent = `Ciclo ${d.numero}: nada mudou.`; return; }
   const b = $("#btnCicSalvar"); b.disabled = true; b.textContent = "Salvando…";

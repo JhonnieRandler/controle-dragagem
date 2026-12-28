@@ -30,7 +30,7 @@ controles/
   │                                   → fator de ajuste por período (calculado no painel)
   ├─ ciclos/0001 … 0090          ← um doc por ciclo: bacia, quadrantes, cota, batelao,
   │                                 inicio_carga, fim_carga, saida, despejo, retorno ("AAAA-MM-DDTHH:MM"),
-  │                                 volume, volume_ajustado, fonte (aferido|misto|producao|manual), rdo, obs_rdo, notas[], correcoes[]
+  │                                 volume, volume_ajustado, fonte (aferido|misto|producao|manual), rdo, obs_rdo
   ├─ cronograma/A1240 …          ← uma atividade do P6 por doc (datas "AAAA-MM-DD", vol, peso,
   │                                 memória, critério de apropriação: bloco/letras)
   ├─ registros/afericao          ← divergências aferido × produção

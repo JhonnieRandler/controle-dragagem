@@ -25,7 +25,7 @@ const { salvarCiclo, excluirCiclo } = await import("../firebase/dragagem.js");
 
 const R = "controles/dragagem", total = () => banco.get(R).ciclos.total, em = () => banco.get(R + "/ciclos/0121").editado_em.toMillis();
 banco.set(R, { ciclos: { total: 120 } });
-const c = { numero: 121, batelao: "TS12", cota: -12, volume: null, notas: ["x"] };
+const c = { numero: 121, batelao: "TS12", cota: -12, volume: null };
 await salvarCiclo(c, ["novo ciclo"], { novo: true });
 assert.equal(total(), 121); assert.equal(hist[0].antes, null); assert.equal(hist[0].depois.batelao, "TS12");
 const velho = em();
