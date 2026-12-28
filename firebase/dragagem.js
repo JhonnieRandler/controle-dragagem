@@ -1,6 +1,6 @@
 /* Controle de Dragagem no Firestore: controles/dragagem
 
-   controles/dragagem                      resumo: nome, config (fator legado), batimetrias[], ciclos{total, fontes,
+   controles/dragagem                      resumo: nome, config (fator legado), batimetrias[], ciclos{total,
                                            aferidos_ate, publicado_em}, cronograma{fonte, memoria,
                                            data_status, publicado_em}, resumo{volume_previsto,
                                            baseline_ini, baseline_fim}  ← o que o index.html (leitura) usa
@@ -14,7 +14,7 @@
    controles/dragagem/publicacoes/{auto}   histórico
 
    O painel trabalha internamente com "linhas" (o formato da planilha consolidada, igual ao
-   dados_dragagem.js). Este módulo converte linhas <-> documentos nos dois sentidos. */
+   dados_dragagem.js). Este módulo converte os documentos em linhas. */
 import {
   lerControle, lerColecao, lerDoc, atualizarControle, substituirColecao, registrarPublicacao, refControle, refDoc,
   serverTimestamp, paraData, ouvirControle, ouvirColecao, ouvirDoc, transacao, acompanhar,
@@ -42,31 +42,8 @@ const fmtData = (t) => { const d = paraData(t); return d ? d.toLocaleString("pt-
 /* ---------- ciclos: linhas <-> documentos ---------- */
 const CAB = ["BACIA", "QUADRANTE", "ELEV.", "NOME", "NÚMERO", "DATA", "HORÁRIO", "DATA", "HORÁRIO", "TEMPO",
   "DATA", "HORÁRIO", "HORÁRIO", "DATA", "HORÁRIO", "TEMPO", "TEMPO", "(M3)", "(M3)"];
-const dm = (d, f) => (d == null || f == null ? null : Math.round(d) * 1440 + Math.round(f * 1440));
-const ehCiclo = (l) => l && typeof l[5] === "number" && typeof l[1] === "string";
 
-export function cfgDeLinhas(linhas) {
-  const v = (i) => (linhas[i] && linhas[i][27] != null ? linhas[i][27] : null), r = (i) => (linhas[i] && linhas[i][26]) || null;
-  const cfg = { batimetria: v(1), rotulo_batimetria: r(1), acumulado: v(2), rotulo_acumulado: r(2), fator: v(3) };
-  if (cfg.fator == null && cfg.batimetria && cfg.acumulado) cfg.fator = cfg.batimetria / cfg.acumulado;
-  return cfg;
-}
 
-export function ciclosDeLinhas(linhas, meta) {
-  return linhas.filter(ehCiclo).map((l) => {
-    const n = l[5], o = meta?.ciclos?.[n] || {};
-    const sai = dm(l[11], l[12]);
-    let des = null;
-    if (sai != null && l[13] != null) { des = Math.floor(sai / 1440) * 1440 + Math.round(l[13] * 1440); if (des < sai) des += 1440; }
-    return {
-      numero: n, bacia: l[1], quadrantes: l[2] ?? null, cota: l[3] ?? null, batelao: l[4] ?? null,
-      inicio_carga: minIso(dm(l[6], l[7])), fim_carga: minIso(dm(l[8], l[9])), saida: minIso(sai),
-      despejo: minIso(des), retorno: minIso(dm(l[14], l[15])),
-      volume: typeof l[18] === "number" ? l[18] : null, volume_ajustado: typeof l[19] === "number" ? l[19] : null,
-      fonte: o.fonte ?? null, rdo: o.rdo ?? null, obs_rdo: o.obs ?? null,
-    };
-  });
-}
 
 export function linhasDeCiclos(ciclos, cfg = {}) {
   const linhas = Array.from({ length: 5 }, () => Array(28).fill(null));
@@ -92,7 +69,7 @@ const emMs = (c) => c.editado_em?.toMillis?.() ?? null;
 export function metaDeCiclos(ciclos, principal, afericao) {
   const pc = principal?.ciclos || {};
   return {
-    arquivo: "Firebase", fontes: pc.fontes || {}, modificado: pc.gerado_em || "", aferidos_ate: pc.aferidos_ate ?? null,
+    arquivo: "Firebase", modificado: pc.gerado_em || "", aferidos_ate: pc.aferidos_ate ?? null,
     ciclos: Object.fromEntries(ciclos.map((c) => [c.numero, { fonte: c.fonte, rdo: c.rdo, obs: c.obs_rdo, em: emMs(c) }])),
     divergencias: afericao?.divergencias || [],
   };
@@ -231,10 +208,9 @@ export function aplicarNoPainel(d, completo) {
   window.FONTE_DADOS = (quando ? `Última atualização: ${quando} · ` : "") + `${d.ciclos.length} ciclos`;
 }
 
-/* ---------- publicação (secret.html) ---------- */
+/* ---------- publicação (index.html, com login) ---------- */
 const nomeDoc = (c) => String(c.numero).padStart(4, "0");
 
-/** Ciclos lançados/editados à mão no painel (fonte "manual"), por número. */
 /** Publica o cronograma (formato window.CRONOGRAMA) e o resumo usado pela página de leitura. */
 export async function publicarCronograma(cr) {
   if (!cr?.atividades?.length) throw new Error("cronograma vazio");

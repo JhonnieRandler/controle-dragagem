@@ -57,6 +57,8 @@ const HORAS_IMP = new Set(HORAS_CIC.map(([k]) => k));
 const semAcento = (t) => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\(.*?\)/g, "").trim();
 const CHAVE_COL = Object.fromEntries(COLS_IMP.map(([k, n]) => [semAcento(n), k]));
 
+// carimbo no modelo: a edição mais recente que ele contém (ms); ciclo editado depois disso é avisado na importação
+const ROT_MODELO = "Controle interno do modelo (não mexer)";
 $("#btnModelo").onclick = async () => {
   try { await carregarXLSX(); } catch (e) { return alert("É necessário internet para gerar a planilha."); }
   const ciclos = [...S.dados.ciclos].sort((a, b) => a.n - b.n).map(docDoCiclo);
@@ -67,10 +69,12 @@ $("#btnModelo").onclick = async () => {
     const cel = ws[XLSX.utils.encode_cell({ r, c })]; if (cel && HORAS_IMP.has(k)) cel.z = "dd/mm/yyyy hh:mm";
   });
   ws["!cols"] = COLS_IMP.map(([k]) => ({ wch: HORAS_IMP.has(k) ? 17 : k === "obs_rdo" ? 60 : 12 }));
+  const ultima = Math.max(0, ...S.dados.ciclos.map((c) => c.orig?.em || 0));
   const ajuda = XLSX.utils.aoa_to_sheet([["Como preencher"], ["Um ciclo por linha. Não mude os títulos da primeira linha da aba Ciclos."],
     ["Datas e horas no formato dd/mm/aaaa hh:mm."], ["Quadrantes separados por \"/\" (ex.: 12A/15C ou N26)."],
     ["Ciclo novo: Ciclo, Batelão e Início do carregamento são obrigatórios."],
-    ["Ciclo existente: só mudam os campos preenchidos que forem diferentes; célula vazia não apaga nada."]]);
+    ["Ciclo existente: só mudam os campos preenchidos que forem diferentes; célula vazia não apaga nada."],
+    [], [ROT_MODELO, ultima]]);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "Ciclos"); XLSX.utils.book_append_sheet(wb, ajuda, "Como preencher");
   XLSX.writeFile(wb, "modelo_ciclos_dragagem.xlsx");
@@ -92,11 +96,16 @@ const numCelula = (v, k) => { let t = String(v).trim();
   if (t.includes(",")) t = t.replace(/\./g, "").replace(",", "."); else if (k === "volume" && /^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
   const x = typeof v === "number" ? v : +t; if (isNaN(x)) throw new Error(`"${v}" não é número`); return x; };
 
-/** lê a planilha e compara com os ciclos carregados: [{numero, novo, doc, alterados, erros}] */
+/** campo do ciclo escrito para a prévia */
+const verCampo = (k, v) => v == null || v === "" ? "vazio" : HORAS_IMP.has(k) ? fDH(isoS(v)) : typeof v === "number" ? fN(v, v % 1 ? 2 : 0)
+  : String(v).length > 60 ? String(v).slice(0, 60) + "…" : String(v);
+/** lê a planilha e compara com os ciclos carregados: [{numero, novo, doc, alterados, mudou, velho, erros}]
+    mudou = [[campo, antes, depois]]; velho = ciclo alterado no painel depois que o modelo foi baixado */
 function lerPlanilhaCiclos(wb) {
   const ws = wb.Sheets["Ciclos"] || wb.Sheets[wb.SheetNames[0]], L = linhasDe(ws);
   const iCab = L.findIndex((r) => (r || []).some((v) => semAcento(v) === "ciclo"));
   if (iCab < 0) throw new Error('não achei a linha de títulos (coluna "Ciclo"); use o modelo');
+  const feito = linhasDe(wb.Sheets["Como preencher"]).find((r) => r?.[0] === ROT_MODELO)?.[1];
   const cols = L[iCab].map((v) => CHAVE_COL[semAcento(v)] || null);
   if (!cols.includes("numero")) throw new Error('coluna "Ciclo" não encontrada');
   const atuais = new Map(S.dados.ciclos.map((c) => [c.n, docDoCiclo(c)])), carimbo = new Map(S.dados.ciclos.map((c) => [c.n, c.orig?.em])), vistos = new Set(), out = [];
@@ -124,8 +133,11 @@ function lerPlanilhaCiclos(wb) {
       } catch (e) { erros.push(`${NOME_CIC[k]}: ${e.message}`); }
     }
     doc.bacia = baciaDosQuadrantes(doc.quadrantes) ?? doc.bacia ?? null;
-    const alterados = base ? CAMPOS_CIC.filter((k) => String(base[k] ?? "") !== String(doc[k] ?? "")).map((k) => NOME_CIC[k]) : ["novo ciclo"];
-    out.push({ linha: iCab + i + 2, numero, novo: !base, visto: { novo: !base, em: carimbo.get(numero) }, doc, alterados, erros, avisos: alterados.length ? avisos : [] });
+    const campos = base ? CAMPOS_CIC.filter((k) => String(base[k] ?? "") !== String(doc[k] ?? "")) : [];
+    const alterados = base ? campos.map((k) => NOME_CIC[k]) : ["novo ciclo"], mudou = campos.map((k) => [NOME_CIC[k], verCampo(k, base[k]), verCampo(k, doc[k])]);
+    const velho = campos.length > 0 && feito != null && carimbo.get(numero) > feito;
+    if (velho) avisos.push("alterado no painel depois que este modelo foi baixado: a planilha pode desfazer essa alteração");
+    out.push({ linha: iCab + i + 2, numero, novo: !base, visto: { novo: !base, em: carimbo.get(numero) }, doc, alterados, mudou, velho, erros, avisos: alterados.length ? avisos : [] });
   });
   // sequência conferida com os ciclos já lançados mais os da própria planilha; linha sem mudança não é conferida de novo
   const todos = new Map(atuais); out.forEach((l) => l.doc && todos.set(l.numero, l.doc));
@@ -149,8 +161,8 @@ $("#btnLerCiclos").onclick = async () => {
     IMP.ciclos = { mudancas };
     const lin = [...erros, ...mudancas].sort((a, b) => a.linha - b.linha).map((l) => `<tr><td>${esc(l.numero)}</td>`
       + (l.erros.length ? `<td><span class="tag warn">erro</span></td><td>linha ${l.linha}: ${esc(l.erros.join("; "))}</td>`
-        : `<td><span class="tag">${l.novo ? "novo" : "alterado"}</span></td><td>${esc(l.alterados.join(", "))}`
-          + (l.avisos.length ? ` <span class="tag warn">confira</span> ${esc(l.avisos.join("; "))}` : "") + `</td>`) + `</tr>`).join("");
+        : `<td><span class="tag">${l.novo ? "novo" : "alterado"}</span></td><td>${l.novo ? "novo ciclo" : l.mudou.map(([n, a, d]) => `${esc(n)}: ${esc(a)} → <b>${esc(d)}</b>`).join("<br>")}`
+          + (l.avisos.length ? `<br><span class="tag warn">confira</span> ${esc(l.avisos.join("; "))}` : "") + `</td>`) + `</tr>`).join("");
     msg("#resCiclos", `<span class="ok">${lidos.length} ciclos lidos</span> · <b>${mudancas.filter((l) => l.novo).length}</b> novos, `
       + `<b>${mudancas.filter((l) => !l.novo).length}</b> alterados, <b>${lidos.length - mudancas.length - erros.length}</b> sem mudança`
       + (erros.length ? `, <span class="erro">${erros.length} com erro (não serão publicados)</span>` : "")
@@ -163,6 +175,8 @@ $("#btnLerCiclos").onclick = async () => {
 $("#btnPubCiclos").onclick = async () => {
   const ls = IMP.ciclos?.mudancas || [];
   if (!ls.length) return;
+  const velhos = ls.filter((l) => l.velho).map((l) => l.numero);
+  if (velhos.length && !confirm(`Ciclo(s) ${velhos.join(", ")}: alguém alterou no painel depois que este modelo foi baixado.\n\nPublicar vai pôr de volta os valores da planilha. Continuar?`)) return;
   const b = $("#btnPubCiclos"); b.disabled = true;
   const total = ls.length; let ok = 0;
   try {

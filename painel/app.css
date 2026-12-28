@@ -189,6 +189,8 @@ table.ciclos tr:hover td{background:var(--chip)}
 .gridCic .largo{grid-column:1/-1}
 .gridCic input,.gridCic select,.gridCic textarea{font:inherit;font-size:14px;font-weight:400;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
 .gridCic textarea{resize:vertical}
+.fAviso{font-size:12px;color:var(--ink);align-self:center;max-width:260px}
+.fAviso:empty{display:none}
 .gridCic .dica{font-size:11px;font-weight:400;color:var(--muted);line-height:1.35}
 .gridCic .aviso{font-size:11px;font-weight:600;color:var(--warn)}
 .dlgCiclo .acoes{display:flex;gap:8px;flex-wrap:wrap}

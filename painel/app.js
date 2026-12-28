@@ -9,10 +9,10 @@ const PODE = {edicao: EDICAO, cron: VER_CRON, admin: ADMIN};
 document.querySelectorAll("[data-so]").forEach(e => { if (!PODE[e.dataset.so]) e.remove(); });
 /* ============ Constantes ============ */
 // Volume previsto = soma das atividades de dragagem do cronograma (total da memória de avanço);
-// sem o cronograma, cai no memorial WS-F3-CON-ENG-GEN-DRA-MCA-00001-A (258.000 m³ sem tolerância)
+// sem conexão, vale o total do cronograma publicado em 28/12/2026 (trocar aqui se o previsto mudar)
 const volumeProjeto = () => (window.CRONOGRAMA?.atividades || []).filter(a => a.tipo === "dragagem").reduce((s, a) => s + (a.vol || 0), 0)
-  || window.RESUMO_DRAGAGEM?.volume_previsto || 258000;
-const fontePrevisto = () => window.CRONOGRAMA || window.RESUMO_DRAGAGEM?.volume_previsto ? "cronograma / memória de avanço" : "memorial de cálculo";
+  || window.RESUMO_DRAGAGEM?.volume_previsto || 265000;
+const fontePrevisto = () => window.CRONOGRAMA || window.RESUMO_DRAGAGEM?.volume_previsto ? "cronograma / memória de avanço" : "último cronograma conhecido";
 let VOLUME_PROJETO = volumeProjeto(), FONTE_PREVISTO = fontePrevisto();      // refeitos quando chegam dados novos
 const FASES = [
   {k:"carga",   n:"Carregamento",        c:"--p-carga"},
@@ -264,6 +264,7 @@ const diasNoBalde = k => { const ini = Math.max(k, S.de, S.janela?.ini ?? S.de);
 function render(){
   if (!S.dados) return;
   $("#fDe").value = fIso(S.de); $("#fAte").value = fIso(S.ate);
+  $("#fAviso").textContent = S.avisoPer || ""; S.avisoPer = "";
   // resumo do botão Filtros (celular): período, agrupamento e quantos filtros estão ativos
   const nAtivos = [S.bacia, S.bat, S.cota].filter(Boolean).length + (S.vol === "nom") + (S.ref !== "ini");
   $("#filtrosResumo").textContent = `${fDataC(S.de)} a ${fDataC(S.ate)} · por ${S.grupo === "mes" ? "mês" : S.grupo}${nAtivos ? ` · ${nAtivos} filtro${nAtivos > 1 ? "s" : ""}` : ""}`;
@@ -303,7 +304,7 @@ function renderNotaBat(cs, corte){
   const P = S.dados.bat;
   if (!P || !P.per.length) { el.innerHTML = `Nenhuma batimetria cadastrada: volumes sem correção.`; return; }
   // ciclos do período filtrado + acumulado até a data de corte (card de avanço)
-  const usados = S.dados.ciclos.filter(c => c.vol != null && (c.t.ini ?? c.t.fim) < corte + 1);
+  const usados = S.dados.ciclos.filter(c => c.vol != null && refData(c) < corte + 1);
   const pers = [...new Set(usados.map(c => c.per).filter(Boolean))].sort((a,b) => a.ate - b.ate);
   const nome = p => `<b>${p.b.obs ? esc(p.b.obs) + " · " : ""}${fData(p.ate)}</b> (${fN(p.fator * 100, 1)}%)`;
   const est = cs.filter(c => c.vol != null && !c.per).length || usados.filter(c => !c.per).length;
@@ -319,7 +320,7 @@ function renderKpis(cs){
   // m³/h: volume real das cargas ÷ horas delas (a carga já foi de 1.200 e hoje é de 1.000 m³)
   const comHora = comVol.filter(c => c.h.carga > 0), m3h = comHora.reduce((s,c)=>s+volDe(c),0) / comHora.reduce((s,c)=>s+c.h.carga,0);
   const tCarga = media(comVol.map(c=>c.h.carga)), tTot = media(comVol.map(c=>c.h.total));
-  const todos = S.dados.ciclos.filter(c => c.vol != null && c.t.ini < S.ate + 1);
+  const todos = S.dados.ciclos.filter(c => c.vol != null && refData(c) < S.ate + 1);
   const acuAj = todos.reduce((s,c)=>s+(c.volAj ?? 0),0), acuNom = todos.reduce((s,c)=>s+c.vol,0);
   const aj = S.vol === "aj", acu = aj ? acuAj : acuNom;
   const pct = acu / VOLUME_PROJETO;
@@ -789,7 +790,7 @@ function renderFases(){
     + `<span><i style="border:2px solid var(--s-ts13);background:none"></i>Atividade do cronograma</span>`;
   // resumo por atividade no dia
   const linhas = atvs.map(a => ({a, b:pBL(a), r:pRe(a)}));
-  const vB = linhas.reduce((s,l)=>s+(l.a.vol||0)*l.b,0), vR = linhas.reduce((s,l)=>s+(l.a.vol||0)*Math.min(1,l.r),0), vT = linhas.reduce((s,l)=>s+(l.a.vol||0),0);
+  const vB = linhas.reduce((s,l)=>s+(l.a.vol||0)*l.b,0), vR = linhas.reduce((s,l)=>s+(l.a.vol||0)*l.r,0), vT = linhas.reduce((s,l)=>s+(l.a.vol||0),0);
   const dif = d => `<span class="tag${d < -0.02 ? " warn" : ""}">${d >= 0 ? "+" : ""}${fN(d*100,2)
 }%</span>`;
   $("#tabFases").innerHTML = `<table class="ciclos"><thead><tr><th>Atividade</th><th>Baseline</th><th>Previsto no dia</th><th>Real no dia</th><th>Diferença</th></tr></thead><tbody>`
@@ -803,7 +804,7 @@ function renderFases(){
 } m³</td><td>${fN(vR/vT*100,2)
 }% · ${fN(vR,2)
 } m³</td><td>${dif((vR-vB)/vT)}</td></tr></tbody></table>`;
-  $("#fasesNota").innerHTML = `Previsto: volume de cada atividade distribuído por igual entre os seus quadrantes e, no tempo, em linha reta entre o início e o fim da baseline. `
+  $("#fasesNota").innerHTML = `Previsto: volume de cada atividade distribuído por igual entre os seus quadrantes e, no tempo, pela curva da baseline no P6. `
     + `Real: volume ${S.vol === "aj" ? "ajustado" : "nominal"} acumulado de cada quadrante até o dia, como % da sua cota-parte do previsto (pode passar de 100% onde houve mais de uma passada). `
     + `Toda a área -12 do lado Norte (quadrantes N1–N87) entra na -15 Norte; o platô -10 Sul, na -08. Datas dos ciclos pela ${({ini:"data de início do carregamento", fim:"data de fim do carregamento", desc:"data do despejo"})[S.ref] || "data do ciclo"}.`;
 }
@@ -874,8 +875,6 @@ function renderMapa(){
 }
 
 /* ---------- Planta georreferenciada ---------- */
-const distSeg = (p,a,b) => { const dx=b[0]-a[0], dy=b[1]-a[1], L=dx*dx+dy*dy||1e-9; let t=((p[0]-a[0])*dx+(p[1]-a[1])*dy)/L; t=Math.max(0,Math.min(1,t)); return Math.hypot(p[0]-a[0]-t*dx, p[1]-a[1]-t*dy); };
-const dentroPoli = (p,P) => { let d=false; for (let i=0,j=P.length-1;i<P.length;j=i++){ const [xi,yi]=P[i],[xj,yj]=P[j]; if ((yi>p[1])!==(yj>p[1]) && p[0] < (xj-xi)*(p[1]-yi)/(yj-yi)+xi) d=!d; } return d; };
 
 /* Zoom/arraste da planta: o estado sobrevive às re-renderizações (filtros, replay) */
 const zoomMapa = {k:1, fx:.5, fy:.5};
@@ -1243,7 +1242,7 @@ if (EDICAO) $("#btnCsv").onclick = () => {
   a.download = `ciclos_dragagem_${fIso(S.de)}_a_${fIso(S.ate)}.csv`; a.click();
 };
 
-/* ============ Edição pontual de um ciclo (secret.html) ============
+/* ============ Edição pontual de um ciclo (com login) ============
    Lança um ciclo novo ou corrige um existente a partir do RDO e grava só aquele documento no Firebase
    (controles/dragagem/ciclos/{0089}, fonte "manual"). */
 const CAMPOS_CIC = ["numero","batelao","rdo","quadrantes","bacia","cota","inicio_carga","fim_carga","saida","despejo","retorno","volume","obs_rdo"];
@@ -1318,6 +1317,7 @@ function conferirCiclo(d, outros = S.dados.ciclos.map(c => ({n:c.n, bat:c.bat, i
   else if (d.volume > 1.5 * volTipico(d.numero)) avisos.push(`volume de ${fN(d.volume)} m³, bem acima da carga anterior (${fN(volTipico(d.numero))} m³)`);
   const difere = d.cota == null ? [] : lerQuadrantes(d.quadrantes).lista.map(q => [q, PLATO[window.MAPA_BASE?.malha?.[q]?.bloco]]).filter(([,p]) => p != null && p !== d.cota);
   if (difere.length) avisos.push(`cota ${fN(d.cota, 1)}, mas ${difere.map(([q,p]) => `${q} é do platô ${p}`).join(", ")}`);
+  if (d.batelao && !S.dados.ciclos.some(c => c.n !== d.numero && c.bat === d.batelao)) avisos.push(`o batelão ${d.batelao} não aparece em nenhum outro ciclo — confira o nome`);
   // o mesmo batelão não pode começar a carregar antes de voltar do ciclo anterior dele
   const ini = isoS(d.inicio_carga), ret = isoS(d.retorno), meus = outros.filter(c => c.bat === d.batelao).sort((a,b) => a.n - b.n);
   const prev = meus.filter(c => c.n < d.numero).pop(), prox = meus.find(c => c.n > d.numero);
@@ -1424,8 +1424,18 @@ if (VER_CRON) $("#abas").querySelectorAll("button").forEach(b => b.onclick = () 
 window.addEventListener("hashchange", () => abrirTela(location.hash.slice(1)));
 abrirTela(location.hash.slice(1));
 $("#filtrosBtn").onclick = () => { const ab = $("#filtros").classList.toggle("aberto"); $("#filtrosBtn").setAttribute("aria-expanded", ab); };
-$("#fDe").onchange = e => { if (e.target.value) { S.de = iso2s(e.target.value); if (S.de > S.ate) S.ate = S.de; S.replay = null; render(); } };
-$("#fAte").onchange = e => { if (e.target.value) { S.ate = iso2s(e.target.value); if (S.ate < S.de) S.de = S.ate; S.replay = null; render(); } };
+/** data digitada no filtro; se ela passar da outra ponta, a outra vai para o limite dos dados e um aviso diz isso */
+function mudarPeriodo(ponta, v){
+  if (!/^20\d\d-/.test(v)) return;                   // ano ainda pela metade ("0202-…")
+  S[ponta] = iso2s(v);
+  if (S.de > S.ate) {
+    if (ponta === "de") S.ate = Math.max(S.max, S.de); else S.de = Math.min(S.min, S.ate);
+    S.avisoPer = ponta === "de" ? `"Até" mudou para ${fData(S.ate)}, porque estava antes de "De".` : `"De" mudou para ${fData(S.de)}, porque estava depois de "Até".`;
+  }
+  S.replay = null; render();
+}
+$("#fDe").onchange = e => mudarPeriodo("de", e.target.value);
+$("#fAte").onchange = e => mudarPeriodo("ate", e.target.value);
 $("#fBacia").onchange = e => { S.bacia = e.target.value; render(); };
 $("#fBatelao").onchange = e => { S.bat = e.target.value; render(); };
 $("#fCota").onchange = e => { S.cota = e.target.value; render(); };
@@ -1436,7 +1446,6 @@ document.querySelectorAll(".presets .btn").forEach(b => b.onclick = () => {
   else if (p === "mes" || p === "mesant") { const x = s2d(fimDados); const m = x.getUTCMonth() + (p === "mes" ? 1 : 0);
     S.de = d2s(x.getUTCFullYear(), m, 1); S.ate = Math.min(d2s(x.getUTCFullYear(), m+1, 1) - 1, S.max); if (S.de < S.min) S.de = S.min; }
   else { S.ate = fimDados; S.de = Math.max(S.min, fimDados - (+p) + 1); }
-  if (p === "30" || p === "tudo") { /* mantém agrupamento */ }
   S.replay = null; render();
 });
 $("#slider").oninput = e => { S.replay = +e.target.value; $("#sliderLbl").textContent = "Até " + fData(S.de + S.replay); renderMapa(); };
