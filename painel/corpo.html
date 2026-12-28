@@ -194,8 +194,9 @@
         <label>Batelão <input name="batelao" list="dlBat" required placeholder="TS12"><span class="dica">Nome no evento “Carregamento ciclo N – Batelão TSxx”.</span></label>
         <label>RDO(s) nº <input name="rdo" placeholder="062-063"><span class="dica">Número do RDO. Se o ciclo atravessa dois dias, “062-063”.</span></label>
         <label class="largo">Quadrantes <input name="quadrantes" placeholder="12A/15C"><span class="dica">Coluna “Área de dragagem” (TECON - WS - QUADRANTE-15C) das linhas de carregamento deste ciclo, separados por “/”. Linha sem quadrante: não invente; anote nas observações.</span><span class="aviso" id="cicQuadAviso"></span></label>
-        <label>Bacia <input name="bacia" readonly tabindex="-1" class="calc" placeholder="— preencha os quadrantes"><span class="dica">Calculada pelos quadrantes: até 4A/5A/6A e platô -5 = Sul; de 9X/10X em diante e N1–N65 = Norte.</span></label>
+        <label>Bacia <input name="bacia" readonly tabindex="-1" class="calc" placeholder="— preencha os quadrantes"><span class="dica">Calculada pelos quadrantes: até 4A/5A/6A e quadrantes 1–3 = Sul; de 9X/10X em diante e N1–N65 = Norte.</span></label>
         <label>Cota (m) <input type="number" name="cota" step="0.5" list="dlCota"><span class="dica">Cota do platô sendo dragado.</span></label>
+        <div class="largo" id="cicCotas" hidden><b>Cota de cada quadrante (m)</b><span class="dica">Os quadrantes ficam em platôs de cotas diferentes: informe a cota dragada em cada um.</span><div class="gridCotas" id="cicCotasQ"></div><input type="hidden" name="cotas"></div>
         <label>Início do carregamento <input type="datetime-local" name="inicio_carga" required><span class="dica">Início do 1º evento “(PRO) Carregamento ciclo N”. Se continua no RDO seguinte (“Continuidade carregamento”), vale o início do primeiro.</span></label>
         <label>Fim do carregamento <input type="datetime-local" name="fim_carga"><span class="dica">Término do último “Carregamento / Continuidade carregamento ciclo N”, antes da manobra ou da conexão ao rebocador.</span></label>
         <label>Saída para despejo <input type="datetime-local" name="saida"><span class="dica">Início do evento “(PRO) Manobra batelão TSxx saindo para despejo – Ciclo N”. Confira com o quadro “Horário de saída do batelão até a área de descarte”.</span></label>
@@ -227,12 +228,10 @@
   </section>
 
   <section class="card" style="margin-bottom:14px">
-    <h2>2. Memória de avanço</h2>
-    <div class="sub">Volumes previstos por atividade (aba "Dragagem"). Datas, pesos e curvas vêm do cronograma P6 publicado pelo Painel Gerencial a cada semana.</div>
-    <div class="arqs">
-      <label class="arq">Memória de avanço <input type="file" id="arqMemoria" accept=".xlsx,.xlsm"></label>
-    </div>
-    <div class="acoes"><button class="btn" id="btnLerCron">Ler e pré-visualizar</button><button class="btn primary" id="btnPubCron" disabled>Publicar cronograma</button></div>
+    <h2>2. Cronograma e volumes previstos</h2>
+    <div class="sub">Datas, pesos e avanço vêm do cronograma P6 publicado pelo Painel Gerencial a cada semana. O volume previsto não está no P6: mude aqui só se o projeto for revisado.</div>
+    <div id="volCron"></div>
+    <div class="acoes"><button class="btn primary" id="btnPubCron" disabled>Publicar cronograma</button></div>
     <div id="resCron" class="resImp"></div>
   </section>
   </div>

@@ -4,11 +4,12 @@
                                            aferidos_ate, publicado_em}, cronograma{data_status,
                                            publicado_em}, resumo{volume_previsto,
                                            baseline_ini, baseline_fim}  ← o que o index.html (leitura) usa
-   controles/dragagem/ciclos/{0001}        um documento por ciclo (horários em "AAAA-MM-DDTHH:MM", hora local)
+   controles/dragagem/ciclos/{0001}        um documento por ciclo (horários em "AAAA-MM-DDTHH:MM", hora local; cotas =
+                                           "N46: -12 / B11: -10", só em platôs diferentes)
    controles/dragagem/cronograma/{A1240}   uma atividade do P6 por documento (datas "AAAA-MM-DD")
    controles/cronograma/cronograma/atividades  cronograma comum publicado pelo Painel Gerencial a cada semana (datas e
                                            pesos de todas as atividades do P6): se for mais novo, substitui datas e
-                                           pesos das atividades acima pelo ID (volumes e memória continuam daqui)
+                                           pesos das atividades acima pelo ID (volumes continuam daqui)
    controles/dragagem/registros/afericao   divergências aferido × produção
    controles/dragagem/registros/notas_ciclos  notas e correções internas dos ciclos até 28/12/2026 (ciclos é público, não pôr lá)
    controles/dragagem/publicacoes/{auto}   histórico
@@ -24,7 +25,7 @@ export const ID = "dragagem";
 const INFO = {
   nome: "Controle de Dragagem",
   obra: "WS-F3 — Consórcio Santa Dulce",
-  descricao: "Ciclos dos batelões (aferido + produção), cronograma P6 e memória de avanço",
+  descricao: "Ciclos dos batelões (aferido + produção), cronograma P6",
   schema: 1,
 };
 
@@ -70,7 +71,7 @@ export function metaDeCiclos(ciclos, principal, afericao) {
   const pc = principal?.ciclos || {};
   return {
     arquivo: "Firebase", modificado: pc.gerado_em || "", aferidos_ate: pc.aferidos_ate ?? null,
-    ciclos: Object.fromEntries(ciclos.map((c) => [c.numero, { fonte: c.fonte, rdo: c.rdo, obs: c.obs_rdo, em: emMs(c) }])),
+    ciclos: Object.fromEntries(ciclos.map((c) => [c.numero, { fonte: c.fonte, rdo: c.rdo, obs: c.obs_rdo, cotas: c.cotas, em: emMs(c) }])),
     divergencias: afericao?.divergencias || [],
   };
 }
@@ -81,6 +82,7 @@ export function cronogramaParaDocs(cr) {
   return cr.atividades.map((a, i) => {
     const d = { ...a, ordem: i };
     DATAS_CR.forEach((k) => (d[k] = serialIso(a[k])));
+    ["mem_acum", "mem_pct", "mem_ant"].forEach((k) => delete d[k]);   // memória de avanço: não é mais usada
     Object.keys(d).forEach((k) => d[k] === undefined && (d[k] = null));
     return d;
   });
@@ -92,7 +94,7 @@ export function cronogramaDeDocs(info, docs) {
   };
 }
 /** Aplica o cronograma comum (P6 da semana, publicado pelo Painel Gerencial) se ele for mais novo que o publicado
-    aqui: datas, pesos e "real" de cada atividade, pelo ID. Volumes, memória e zonas continuam os daqui.
+    aqui: datas, pesos e "real" de cada atividade, pelo ID. Volumes e zonas continuam os daqui.
     p6Novo = true avisa a aba Atualizar dados que vale republicar (atualiza também o resumo da página pública). */
 export function comP6(cr, doc) {
   let P = null; try { P = doc?.dados ? JSON.parse(doc.dados) : null; } catch (e) { console.warn("Cronograma comum inválido", e); }

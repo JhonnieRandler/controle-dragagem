@@ -20,8 +20,8 @@ Cada controle da obra é um documento em `controles/` e guarda os dados em subco
 controles/
   dragagem                       ← resumo: nome, obra, schema, atualizado_em,
   │                                 config {batimetria, acumulado, fator, rótulos},
-  │                                 ciclos {total, aferidos_ate, fontes, gerado_em, publicado_em},
-  │                                 cronograma {fonte, memoria, data_status, publicado_em},
+  │                                 ciclos {total, aferidos_ate, gerado_em, publicado_em},
+  │                                 cronograma {data_status, publicado_em},
   │                                 resumo {volume_previsto, baseline_ini, baseline_fim,
   │                                   baseline_atividades [{bacia, bl_ini, bl_fim, vol}]}  ← público (curva prevista)
   │                                 calendario_avanco {uteis [1..5], folgas ["AAAA-MM-DD"], fonte}
@@ -29,10 +29,11 @@ controles/
   │                                 batimetrias [{data, volume, tipo: acumulado|periodo, obs}]
   │                                   → fator de ajuste por período (calculado no painel)
   ├─ ciclos/0001 … 0090          ← um doc por ciclo: bacia, quadrantes, cota, batelao,
+  │                                 cotas ("N46: -12 / B11: -10", só em platôs de cotas diferentes),
   │                                 inicio_carga, fim_carga, saida, despejo, retorno ("AAAA-MM-DDTHH:MM"),
   │                                 volume, volume_ajustado, fonte (aferido|misto|producao|manual), rdo, obs_rdo
   ├─ cronograma/A1240 …          ← uma atividade do P6 por doc (datas "AAAA-MM-DD", vol, peso,
-  │                                 memória, critério de apropriação: bloco/letras)
+  │                                 critério de apropriação: bloco/letras)
   ├─ registros/afericao          ← divergências aferido × produção
   └─ publicacoes/{auto}          ← histórico: tipo, quantidade, arquivos, em
   <outro controle>               ← ex.: estacas, concreto… mesmo padrão

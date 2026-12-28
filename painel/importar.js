@@ -1,10 +1,10 @@
 "use strict";
 /* Aba "Atualizar dados" (editores): lê as planilhas no navegador e publica no Firebase (window.FB, de firebase/dragagem.js).
    - Ciclos: planilha no formato do modelo (um ciclo por linha); cada ciclo novo ou alterado é gravado como no formulário.
-   - Cronograma: datas, pesos e curvas vêm do P6 publicado pelo Painel Gerencial (cronograma comum); aqui só entra a
-     memória de avanço (aba "Dragagem": volumes previstos e apropriação). Zonas: critério de 02/12/2026. */
+   - Cronograma: datas, pesos e curvas vêm do P6 publicado pelo Painel Gerencial (cronograma comum); aqui só
+     se corrige o volume previsto de cada atividade, que não está no P6. Zonas: critério de 02/12/2026. */
 
-const IMP = { ciclos: null, cron: null };
+const IMP = { ciclos: null };
 
 /* ---------- utilidades de planilha ---------- */
 async function abrirXlsx(input) {
@@ -20,20 +20,6 @@ function linhasDe(ws) {
   return XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null, blankrows: true });
 }
 
-/* ---------- cronograma: memória de avanço sobre o cronograma em uso ---------- */
-function aplicarMemoria(ativ, mem) {
-  if (!mem) return;
-  const ws = mem.wb.Sheets["Dragagem"];
-  if (!ws) throw new Error('memória sem a aba "Dragagem"');
-  linhasDe(ws).slice(2).forEach((r) => { if (r && ativ[r[1]]) Object.assign(ativ[r[1]], { vol: r[3], mem_acum: r[6], mem_pct: r[7], mem_ant: r[4] }); });
-}
-// Só a memória nova: datas e pesos vêm do cronograma em uso (P6 publicado pelo Painel Gerencial)
-function comMemoria(cr, mem) {
-  const atividades = cr.atividades.map((a) => ({ ...a })), ativ = Object.fromEntries(atividades.map((a) => [a.id, a]));
-  aplicarMemoria(ativ, mem);
-  const { p6Novo, ...resto } = cr;
-  return { ...resto, atividades };
-}
 /* ---------- interface ---------- */
 const msg = (el, html, tipo = "") => { $(el).innerHTML = tipo ? `<span class="${tipo}">${html}</span>` : html; };
 const fq = (t) => { const d = t && t.toDate ? t.toDate() : null; return d ? d.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—"; };
@@ -45,12 +31,12 @@ function statusFirebase() {
     + `Cronograma: ${pr ? `status ${pr.data_status ? fData(FB.isoSerial(pr.data_status)) : "—"} · publicado em ${fq(pr.publicado_em)}` : "nenhum"}`
     + (window.CRONOGRAMA?.p6Novo ? `<br><span class="ok">Há um P6 mais novo (${fData(window.CRONOGRAMA.data_status)}) publicado pelo Painel Gerencial. Clique em <b>Publicar cronograma</b> para atualizar também a página pública.</span>` : "");
   $("#btnPubCiclos").disabled = !IMP.ciclos?.mudancas.length;
-  // sem arquivo novo, publica o cronograma em uso se ainda não houver um, ou se o P6 do Painel Gerencial for mais novo
-  $("#btnPubCron").disabled = !(IMP.cron || ((!pr || window.CRONOGRAMA?.p6Novo) && window.CRONOGRAMA));
+  // publica se um volume mudou, se ainda não houver cronograma publicado ou se o P6 do Painel Gerencial for mais novo
+  $("#btnPubCron").disabled = !CR || !(!pr || CR.p6Novo || volMudou().length);
 }
 
 /* ---------- ciclos: modelo para baixar e importação (um ciclo por linha) ---------- */
-const COLS_IMP = [["numero", "Ciclo"], ["batelao", "Batelão"], ["rdo", "RDO"], ["quadrantes", "Quadrantes"], ["cota", "Cota (m)"],
+const COLS_IMP = [["numero", "Ciclo"], ["batelao", "Batelão"], ["rdo", "RDO"], ["quadrantes", "Quadrantes"], ["cota", "Cota (m)"], ["cotas", "Cota por quadrante"],
   ["inicio_carga", "Início do carregamento"], ["fim_carga", "Fim do carregamento"], ["saida", "Saída para despejo"],
   ["despejo", "Despejo"], ["retorno", "Retorno"], ["volume", "Volume (m³)"], ["obs_rdo", "Observações"]];
 const HORAS_IMP = new Set(HORAS_CIC.map(([k]) => k));
@@ -72,6 +58,7 @@ $("#btnModelo").onclick = async () => {
   const ultima = Math.max(0, ...S.dados.ciclos.map((c) => c.orig?.em || 0));
   const ajuda = XLSX.utils.aoa_to_sheet([["Como preencher"], ["Um ciclo por linha. Não mude os títulos da primeira linha da aba Ciclos."],
     ["Datas e horas no formato dd/mm/aaaa hh:mm."], ["Quadrantes separados por \"/\" (ex.: 12A/15C ou N26)."],
+    ["Cota por quadrante: só quando os quadrantes são de platôs de cotas diferentes (ex.: N46: -12 / B11: -10)."],
     ["Ciclo novo: Ciclo, Batelão e Início do carregamento são obrigatórios."],
     ["Ciclo existente: só mudam os campos preenchidos que forem diferentes; célula vazia não apaga nada."],
     [], [ROT_MODELO, ultima]]);
@@ -122,6 +109,10 @@ function lerPlanilhaCiclos(wb) {
       try {
         if (HORAS_IMP.has(k)) doc[k] = dhCelula(v);
         else if (k === "cota" || k === "volume") doc[k] = numCelula(v, k);
+        else if (k === "cotas") {
+          if (Object.keys(lerCotas(v)).length !== String(v).split("/").length) throw new Error(`"${v}" não reconhecido (use N46: -12 / B11: -10)`);
+          doc[k] = String(v);
+        }
         else if (k === "batelao") doc[k] = String(v).toUpperCase().replace(/\s+/g, "");
         else if (k === "quadrantes") {
           const q = lerQuadrantes(String(v)), mesmo = base && q.lista.join("/") === lerQuadrantes(base.quadrantes).lista.join("/");
@@ -131,6 +122,15 @@ function lerPlanilhaCiclos(wb) {
         }
         else doc[k] = String(v).trim();
       } catch (e) { erros.push(`${NOME_CIC[k]}: ${e.message}`); }
+    }
+    const qs = lerQuadrantes(doc.quadrantes).lista, cq = lerCotas(doc.cotas), sem = qs.filter((q) => cq[q] == null);
+    if (!platosMisturados(qs)) { if (cel.cotas != null) avisos.push("cota por quadrante ignorada: os quadrantes são do mesmo platô"); doc.cotas = null; }
+    else if (!doc.cotas) avisos.push("quadrantes em platôs de cotas diferentes: preencha a Cota por quadrante");
+    else if (sem.length) erros.push(`Cota por quadrante: falta ${sem.join(", ")}`);
+    else {
+      const funda = Math.min(...qs.map((q) => cq[q]));
+      if (cel.cota != null && doc.cota !== funda) avisos.push("vale a Cota por quadrante, não a coluna Cota");
+      doc.cotas = cotasTxt(cq, qs); doc.cota = funda;
     }
     doc.bacia = baciaDosQuadrantes(doc.quadrantes) ?? doc.bacia ?? null;
     const campos = base ? CAMPOS_CIC.filter((k) => String(base[k] ?? "") !== String(doc[k] ?? "")) : [];
@@ -197,33 +197,31 @@ $("#btnPubCiclos").onclick = async () => {
   statusFirebase();
 };
 
-$("#btnLerCron").onclick = async () => {
-  try {
-    const mem = await abrirXlsx($("#arqMemoria"));
-    if (!mem) return msg("#resCron", "Escolha a memória de avanço.", "erro");
-    if (!window.CRONOGRAMA) return msg("#resCron", "Nenhum cronograma em uso: publique a semana no Painel Gerencial (Fechar semana).", "erro");
-    const cr = comMemoria(window.CRONOGRAMA, mem);
-    IMP.cron = cr;
-    const lin = cr.atividades.map((a) => `<tr><td><b>${esc(a.rotulo)}</b> <span class="sub">${a.id}</span></td><td>${a.vol != null ? fN(a.vol) : "—"}</td>`
-      + `<td>${a.bl_ini != null ? `${fDataC(a.bl_ini)} – ${fDataC(a.bl_fim)}` : "—"}</td><td>${a.ini != null ? `${fDataC(a.ini)}${a.ini_real ? " A" : ""} – ${fDataC(a.fim)}${a.fim_real ? " A" : ""}` : "—"}</td>`
-      + `<td>${a.mem_acum != null ? `${fN(a.mem_acum)} (${fN((a.mem_pct || 0) * 100, 0)}%)` : "—"}</td><td>${fN(a.peso)}</td></tr>`).join("");
-    msg("#resCron", `<span class="ok">${cr.atividades.length} atividades</span> · status ${cr.data_status ? fData(cr.data_status) : "—"}${mem ? "" : " · <span class=\"erro\">sem memória: volumes previstos ficam vazios</span>"}
-      <div style="overflow-x:auto;margin-top:6px"><table class="ciclos"><tr><th>Atividade</th><th>Previsto (m³)</th><th>Baseline</th><th>P6 atual</th><th>Memória</th><th>Peso (R$)</th></tr>${lin}</table></div>
-      Depois de publicar, a página recarrega para aplicar o novo cronograma.`);
-    statusFirebase();
-  } catch (e) { console.error(e); msg("#resCron", "Erro ao ler o cronograma: " + esc(e.message), "erro"); }
-};
+/* ---------- cronograma: volume previsto de cada atividade (datas, pesos e avanço vêm do P6) ---------- */
+const volCampos = () => [...document.querySelectorAll("#volCron [data-vol]")];
+const volMudou = () => volCampos().filter((e) => e.value !== e.defaultValue);   // só o que foi mexido aqui: o de outra pessoa não é desfeito
+function renderVolumes() {
+  $("#volCron").innerHTML = !CR ? "Nenhum cronograma em uso: publique a semana no Painel Gerencial (Fechar semana)."
+    : `<div class="tbl"><table class="ciclos batTab"><tr><th>Atividade</th><th>Previsto (m³)</th><th>Baseline</th><th>P6 atual</th></tr>${ATV().map((a) => `<tr><td><b>${esc(a.rotulo)}</b> <span class="sub">${esc(a.id)}</span></td>
+      <td><input type="number" min="1" step="any" data-vol="${esc(a.id)}" value="${a.vol ?? ""}" aria-label="Volume previsto: ${esc(a.rotulo)}"></td>
+      <td>${a.bl_ini != null ? `${fDataC(a.bl_ini)} – ${fDataC(a.bl_fim)}` : "—"}</td><td>${a.ini != null ? `${fDataC(a.ini)}${a.ini_real ? " A" : ""} – ${fDataC(a.fim)}${a.fim_real ? " A" : ""}` : "—"}</td></tr>`).join("")}</table></div>`;
+}
+$("#volCron").oninput = statusFirebase;
 
 $("#btnPubCron").onclick = async () => {
-  const { p6Novo, ...cr } = IMP.cron || window.CRONOGRAMA || {};
-  if (!cr.atividades) return;
+  if (!CR) return;
+  const mud = volMudou(), novo = new Map(mud.map((e) => [e.dataset.vol, +e.value]));
+  if (mud.some((e) => !(+e.value > 0))) return msg("#resCron", "O volume previsto tem de ser maior que zero.", "erro");
+  if (mud.length && !confirm(`Volume previsto:\n\n${mud.map((e) => { const a = atvPorId(e.dataset.vol); return `${a.rotulo}: ${a.vol == null ? "vazio" : fN(a.vol)} → ${fN(+e.value)} m³`; }).join("\n")}\n\nIsso muda o avanço do projeto para todos. Publicar?`)) return;
+  const { p6Novo, ...cr } = CR;
+  cr.atividades = cr.atividades.map((a) => (novo.has(a.id) ? { ...a, vol: novo.get(a.id) } : a));
   const b = $("#btnPubCron"); b.disabled = true; msg("#resCron", "Publicando…");
   try {
     const r = await FB.publicarCronograma(cr);
-    msg("#resCron", `Publicado: ${r.gravados} atividades${r.removidos ? `, ${r.removidos} removidas` : ""}. Recarregando…`, "ok");
-    if (IMP.cron) setTimeout(() => location.reload(), 1200);
+    msg("#resCron", `Publicado: ${r.gravados} atividades${r.removidos ? `, ${r.removidos} removidas` : ""}.${mud.length ? " Recarregando…" : ""}`, "ok");
+    if (mud.length) setTimeout(() => location.reload(), 1200);
     else { FB.principal = await FB.lerControle(FB.ID); statusFirebase(); }
   } catch (e) { console.error(e); msg("#resCron", "Falha ao publicar: " + esc(e.message) + (/permission/i.test(e.message) ? " — confira as regras do Firestore (controles/firebase/firestore.rules)." : ""), "erro"); statusFirebase(); }
 };
 
-statusFirebase();
+renderVolumes(); statusFirebase();

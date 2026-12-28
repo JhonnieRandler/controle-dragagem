@@ -11,8 +11,8 @@ const trecho = corta(app, "const HORAS_CIC =", "const NOME_CIC") + corta(app, "c
 const { conferirCiclo, dhCelula, numCelula, isoS, lerPlanilhaCiclos, ROT_MODELO } = new Function(`${datas}; const window = { FB: { minIso, isoMin } }, VOL_CARGA = 1000;
   const fN = (n) => String(n), fData = String, fDH = String, S = { min: isoMin("2026-10-01T00:00") / 1440, dados: { ciclos: [{ n: 90, bat: "TS13", vol: 1200, t: {} }, { n: 119, bat: "TS12", vol: 1000, t: {}, orig: { em: 5000 },
     doc: { numero: 119, batelao: "TS12", quadrantes: "9X", cota: -12, inicio_carga: "2026-12-26T18:08", volume: 1000 } }] } };
-  window.MAPA_BASE = { malha: { B1: { bloco: "norte10" }, "9X": { bloco: "norte" } } }; const lerQuadrantes = (t) => ({ lista: t ? t.split("/") : [] });
-  const CAMPOS_CIC = ["batelao", "quadrantes", "cota", "inicio_carga", "volume"], NOME_CIC = { batelao: "Batelão", cota: "Cota", volume: "Volume" };
+  window.MAPA_BASE = { malha: { B1: { bloco: "norte10" }, "9X": { bloco: "norte" }, "3B": { bloco: "sul5" } } }; const lerQuadrantes = (t) => ({ lista: t ? t.split("/") : [], erros: [] });
+  const CAMPOS_CIC = ["batelao", "quadrantes", "cota", "cotas", "inicio_carga", "volume"], NOME_CIC = { batelao: "Batelão", cota: "Cota", cotas: "Cota por quadrante", volume: "Volume" };
   const docDoCiclo = (c) => c.doc || { numero: c.n }, linhasDe = (aba) => aba || [], baciaDosQuadrantes = () => "NORTE";
   ${trecho}; return { conferirCiclo, dhCelula, numCelula, isoS, lerPlanilhaCiclos, ROT_MODELO };`)();
 
@@ -41,4 +41,11 @@ const planilha = (volume, feito) => lerPlanilhaCiclos({ SheetNames: ["Ciclos"], 
 assert.deepEqual(planilha(1200, 5000).mudou, [["Volume", "1000", "1200"]]); assert.equal(planilha(1200, 5000).velho, false);
 assert.equal(planilha(1200, 4000).velho, true); assert.match(planilha(1200, 4000).avisos.join(), /desfazer/);
 assert.equal(planilha(1000, 4000).velho, false); assert.equal(planilha(1200, null).velho, false);   // nada mudou; modelo antigo, sem carimbo
+// platôs de cotas diferentes: a cota de cada quadrante é conferida com a do platô dele
+assert.equal(avisos({ quadrantes: "9X/B1", cotas: "9X: -12 / B1: -10" }), ""); assert.equal(erros({ quadrantes: "9X/B1", cotas: "9X: 12 / B1: -10" }), 1);
+assert.match(avisos({ quadrantes: "9X/B1", cotas: "9X: -12 / B1: -12" }), /platô: B1 é do platô -10 e está com -12$/);
+const misto = (quad, cotas, cota) => lerPlanilhaCiclos({ SheetNames: ["Ciclos"], Sheets: { Ciclos: [["Ciclo", "Quadrantes", "Cota por quadrante", "Cota (m)"], [119, quad, cotas, cota]] } })[0];
+assert.deepEqual([misto("9X/B1", "B1:-10,5/9X: -12").doc.cotas, misto("9X/B1", "B1:-10/9X: -12").doc.cota], ["9X: -12 / B1: -10,5", -12]);
+assert.match(misto("9X/B1", "9X: -12").erros.join(), /falta B1/); assert.match(misto("9X/B1", "B1 -10").erros.join(), /não reconhecido/);
+assert.match(misto("9X/B1", null).avisos.join(), /preencha/); assert.equal(misto("B1/3B", "B1: -10 / 3B: -12").doc.cotas, null);
 console.log("ok");

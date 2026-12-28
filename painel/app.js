@@ -8,11 +8,11 @@ const EDICAO = MODO === "edicao", VER_CRON = EDICAO || MODO === "cronograma", AD
 const PODE = {edicao: EDICAO, cron: VER_CRON, admin: ADMIN};
 document.querySelectorAll("[data-so]").forEach(e => { if (!PODE[e.dataset.so]) e.remove(); });
 /* ============ Constantes ============ */
-// Volume previsto = soma das atividades de dragagem do cronograma (total da memória de avanço);
+// Volume previsto = soma das atividades de dragagem do cronograma (volumes corrigidos na aba Atualizar dados);
 // sem conexão, vale o total do cronograma publicado em 28/12/2026 (trocar aqui se o previsto mudar)
 const volumeProjeto = () => (window.CRONOGRAMA?.atividades || []).filter(a => a.tipo === "dragagem").reduce((s, a) => s + (a.vol || 0), 0)
   || window.RESUMO_DRAGAGEM?.volume_previsto || 265000;
-const fontePrevisto = () => window.CRONOGRAMA || window.RESUMO_DRAGAGEM?.volume_previsto ? "cronograma / memória de avanço" : "último cronograma conhecido";
+const fontePrevisto = () => window.CRONOGRAMA || window.RESUMO_DRAGAGEM?.volume_previsto ? "cronograma" : "último cronograma conhecido";
 let VOLUME_PROJETO = volumeProjeto(), FONTE_PREVISTO = fontePrevisto();      // refeitos quando chegam dados novos
 const FASES = [
   {k:"carga",   n:"Carregamento",        c:"--p-carga"},
@@ -209,7 +209,7 @@ function carregarLinhas(linhas, fonte, meta){
   S.dados = interpretar(linhas);
   aplicarBatimetrias();
   S.meta = meta || null;
-  S.dados.ciclos.forEach(c => c.orig = meta?.ciclos?.[c.n] || null);
+  S.dados.ciclos.forEach(c => { c.orig = meta?.ciclos?.[c.n] || null; c.cotas = c.orig?.cotas ? lerCotas(c.orig.cotas) : null; });
   S.fonte = fonte;
   const cs = S.dados.ciclos, datas = cs.map(c => c.t.ini).filter(x => x != null);
   S.min = Math.floor(Math.min(...datas)); S.max = Math.floor(Math.max(...cs.map(c => c.t.ret ?? c.t.sai ?? c.t.fim ?? c.t.ini).filter(x=>x!=null)));
@@ -217,18 +217,26 @@ function carregarLinhas(linhas, fonte, meta){
   const opts = (sel, vals, fmt=v=>v) => { const el = $(sel), atual = el.value; el.length = 1; vals.forEach(v => el.add(new Option(fmt(v), v))); el.value = vals.map(String).includes(atual) ? atual : ""; };
   opts("#fBacia", [...new Set(cs.flatMap(c => c.bacias))].sort());
   opts("#fBatelao", [...new Set(cs.map(c => c.bat))].sort());
-  opts("#fCota", [...new Set(cs.map(c => c.cota).filter(v=>v!=null))].sort((a,b)=>b-a), v => `${v} m`);
+  opts("#fCota", [...new Set(cs.flatMap(cotasDe))].sort((a,b)=>b-a), v => `${v} m`);
   $("#fonte").textContent = fonte;
   render();
 }
 
 /* ============ Filtros ============ */
 const refData = c => S.ref === "fim" ? (c.t.fim ?? c.t.ini) : S.ref === "desc" ? (c.t.des ?? c.t.fim ?? c.t.ini) : c.t.ini;
-const passaDim = c => (!S.bacia || c.bacias.includes(S.bacia)) && (!S.bat || c.bat === S.bat) && (!S.cota || String(c.cota) === S.cota);
+const passaDim = c => (!S.bacia || c.bacias.includes(S.bacia)) && (!S.bat || c.bat === S.bat) && (!S.cota || fracCota(c, +S.cota) > 0);
 const noPeriodo = c => { const r = refData(c); return r != null && r >= S.de && r < S.ate + 1; };
 const volDe = c => S.vol === "aj" ? (c.volAj ?? 0) : (c.vol ?? 0);
-// parte do ciclo que cai na bacia filtrada (pelos quadrantes); sem filtro de bacia, o ciclo todo
-const fracB = c => S.bacia ? (c.pesoB[S.bacia] || 0) : 1, volF = c => volDe(c) * fracB(c);
+// ciclo em platôs de cotas diferentes: c.cotas = {quadrante: cota} e c.cota = a mais funda; nos outros vale c.cota
+function cotaQ(c, q){ return c.cotas?.[q] ?? c.cota; }
+function cotasDe(c){ return [...new Set(c.cotas ? c.quads.map(q => cotaQ(c, q)) : [c.cota])].filter(v => v != null); }
+/** parte do ciclo na cota k (e na bacia filtrada), pelos quadrantes */
+function fracCota(c, k){
+  if (!c.cotas) return c.cota === k ? (S.bacia ? c.pesoB[S.bacia] || 0 : 1) : 0;
+  return c.quads.filter(q => cotaQ(c, q) === k && (!S.bacia || baciaQ(q) === S.bacia)).length / c.quads.length;
+}
+// parte do ciclo que cai na bacia e na cota filtradas (pelos quadrantes); sem filtro, o ciclo todo
+const fracB = c => S.cota ? fracCota(c, +S.cota) : S.bacia ? (c.pesoB[S.bacia] || 0) : 1, volF = c => volDe(c) * fracB(c);
 const filtrados = () => S.dados.ciclos.filter(c => passaDim(c) && noPeriodo(c));
 
 function chave(s){
@@ -488,10 +496,10 @@ function renderCharts(cs){
     options:base({interaction:{mode:"index", intersect:false}, plugins:{tooltip:{callbacks:{label:x=>`${x.raw} ciclos`}}}, scales:{...base().scales, y:{...base().scales.y, ticks:{color:css("--muted"), precision:0}}}})});
 
   // volume por cota
-  const cotas = [...new Set(S.dados.ciclos.map(c=>c.cota).filter(v=>v!=null))].sort((a,b)=>b-a);
-  const vc = cotas.map(k => cs.filter(c=>c.cota===k && c.vol!=null).reduce((s,c)=>s+volF(c),0));
+  const cotas = [...new Set(S.dados.ciclos.flatMap(cotasDe))].sort((a,b)=>b-a), fracK = (c, k) => S.cota && +S.cota !== k ? 0 : fracCota(c, k);
+  const vc = cotas.map(k => cs.filter(c=>c.vol!=null).reduce((s,c)=>s+volDe(c)*fracK(c,k),0));
   desenhar("cCota", {type:"bar", data:{labels:cotas.map(k=>`Platô ${k} m`), datasets:[{...barra("Volume", vc, "--s-ts12"), borderRadius:{topRight:4,bottomRight:4}, borderSkipped:"left", maxBarThickness:30}]},
-    options:base({indexAxis:"y", interaction:{mode:"index", axis:"y", intersect:false}, plugins:{tooltip:{callbacks:{label:x=>`${fN(x.raw)} m³ · ${cs.filter(c=>c.cota===cotas[x.dataIndex]).length} ciclos`}}},
+    options:base({indexAxis:"y", interaction:{mode:"index", axis:"y", intersect:false}, plugins:{tooltip:{callbacks:{label:x=>`${fN(x.raw)} m³ · ${cs.filter(c=>fracK(c, cotas[x.dataIndex]) > 0).length} ciclos`}}},
       scales:{x:{grid:{color:css("--grid")}, ticks:{color:css("--muted"), callback:v=>fN(v)}, border:{display:false}, beginAtZero:true}, y:{grid:{display:false}, ticks:{color:css("--muted")}}}})});
 }
 
@@ -633,7 +641,7 @@ function renderCronograma(){
   // Gantt + tabela por atividade
   const linhas = atvs.map(a => {
     const c1 = curvasAtividades([a.id], ex, corte), e = c1.E, p = a.vol ? e / a.vol : null, pb = a.vol ? c1.bl(corte - 1) / a.vol : null;
-    return {a, e, p, pb, ritmo:c1.ritmo, proj:c1.fimProj, eDS: somaAte(ex.get(a.id), DS + 1), pbDS: a.vol ? c1.bl(DS) / a.vol : null};
+    return {a, e, p, pb, ritmo:c1.ritmo, proj:c1.fimProj, eDS: somaAte(ex.get(a.id), DS + 1), p6: a.ct ? fracCurva(a.ct, DS + 1) : null, pbDS: a.vol ? c1.bl(DS) / a.vol : null};
   });
   const semZona = somaAte(ex.get("sem"), corte);
   const g0 = Math.min(...atvs.flatMap(a=>[a.bl_ini, a.ini]).filter(v=>v!=null)), g1 = Math.max(...atvs.flatMap(a=>[a.bl_fim, a.fim]).filter(v=>v!=null), ...linhas.map(l=>l.proj && l.proj < g0 + 400 ? l.proj : 0)) + 2;
@@ -656,10 +664,10 @@ function renderCronograma(){
   o += `<line x1="${X(corte)}" x2="${X(corte)}" y1="${T-6}" y2="${T+linhas.length*H}" stroke="var(--ink)" opacity=".5"><title>Corte: ${fData(corte-1)}</title></line>`;
   $("#ganttCron").innerHTML = `<div class="legend"><span><i style="background:var(--muted);opacity:.55;height:5px"></i>Baseline</span><span><i style="background:var(--s-ts13);opacity:.75"></i>P6 atual (cheio = já realizado)</span><span><i style="background:var(--s-ts12);height:4px"></i>% executado</span><span>◆ projeção no ritmo atual</span><span>│ corte · ┊ status P6</span></div>
     <div style="overflow-x:auto"><svg viewBox="0 0 ${W} ${T + linhas.length*H + 4}" style="min-width:640px;width:100%" font-family="Segoe UI,Arial,sans-serif">${o}</svg></div>`;
-  const tot = linhas.reduce((s,l)=>({vol:s.vol+(l.a.vol||0), e:s.e+l.e, peso:s.peso+(l.a.peso||0), val:s.val+(l.a.peso||0)*Math.min(1,l.p||0), mem:s.mem+(l.a.mem_acum||0), eDS:s.eDS+l.eDS}), {vol:0,e:0,peso:0,val:0,mem:0,eDS:0});
+  const tot = linhas.reduce((s,l)=>({vol:s.vol+(l.a.vol||0), e:s.e+l.e, peso:s.peso+(l.a.peso||0), val:s.val+(l.a.peso||0)*Math.min(1,l.p||0), eDS:s.eDS+l.eDS}), {vol:0,e:0,peso:0,val:0,eDS:0});
   const sit = l => l.pb == null || l.p == null ? "" : l.p - l.pb >= -0.02 ? `<span class="tag">em dia</span>` : `<span class="tag warn">${fN((l.p-l.pb)*100,2)
 }%</span>`;
-  // ---- comparativo visual: avanço real (planilha) × memória de avanço, na data de status ----
+  // ---- comparativo visual: avanço real (ciclos) × avanço do P6 (a curva da tendência já traz o realizado), na data de status ----
   const pc = v => Math.max(0, Math.min(100, v * 100));
   const sinal = v => v >= 0 ? "+" : "−";
   const dTag = (dv, dp) => `<span class="dtag ${dv >= 0 ? "pos" : "neg"}">${sinal(dv)}${fN(Math.abs(dv),2)
@@ -667,50 +675,48 @@ function renderCronograma(){
 }%</span>`;
   const rotBar = (p, txt) => `<span style="${pc(p) > 80 ? `right:${100-pc(p)}%;padding-right:6px;color:#fff` : `left:${pc(p)}%;padding-left:6px`}">${txt}</span>`;
   const barras = (pm, pr, prC, pbl) => `<div class="cmpBar">
-      <div class="trk"><b class="mem" style="width:${pc(pm)}%"></b>${rotBar(pm, `Memória ${fN(pm*100,2)
-}%`)}</div>
+      <div class="trk"><b class="p6" style="width:${pc(pm ?? 0)}%"></b>${rotBar(pm ?? 0, pm == null ? "Cronograma —" : `Cronograma ${fN(pm*100,2)}%`)}</div>
       <div class="trk"><b class="real" style="width:${pc(pr)}%"></b>${prC > pr + .002 ? `<b class="realC" style="left:${pc(pr)}%;width:${pc(prC)-pc(pr)}%"></b>` : ""}${rotBar(prC, `Real ${fN(pr*100,2)
 }%${prC > pr + .002 ? ` → ${fN(prC*100,2)
 }%` : ""}`)}</div>
       ${pbl != null ? `<i class="blm" style="left:${pc(pbl)}%" title="Baseline previa ${fN(pbl*100,2)
 }% em ${fDataC(DS)}"></i>` : ""}</div>`;
   const nums = (vm, vr, vol, peso, pm, pr) => `<div class="cmpNum">
-      <div><span class="sub">Memória</span><b>${fN(vm,2)
-} m³</b></div><div><span class="sub">Real</span><b>${fN(vr,2)
+      <div><span class="sub">Cronograma</span><b>${vm == null ? "—" : fN(vm,2) + " m³"}</b></div><div><span class="sub">Real</span><b>${fN(vr,2)
 } m³</b></div>
-      <div class="full">${dTag(vr - vm, vol ? (vr - vm) / vol : 0)}</div>
-      ${peso ? `<div class="full sub">R$ ${fN(peso*Math.min(1,pm),2)
-} na memória × R$ ${fN(peso*Math.min(1,pr),2)
+      ${vm == null ? "" : `<div class="full">${dTag(vr - vm, vol ? (vr - vm) / vol : 0)}</div>`}
+      ${peso && pm != null ? `<div class="full sub">R$ ${fN(peso*Math.min(1,pm),2)
+} no cronograma × R$ ${fN(peso*Math.min(1,pr),2)
 } real (${sinal(pr - pm)}R$ ${fN(Math.abs(peso*(Math.min(1,pr)-Math.min(1,pm))),2)
 })</div>` : ""}</div>`;
   const zonaTxt = a => a.letras ? `colunas ${[...a.letras].reverse().join(", ")}` : a.bloco === "sul5" ? "quadrantes 1–3, A1, A3 e T19 (platô -10 Sul)" : a.bloco === "norte" ? "malha Norte (9–16 e N1–N87) e área -12 Norte" : a.bloco === "norte10" ? "platô -10 Norte (B1–B30) e talude T1–T18" : "fora da malha";
-  const tm = linhas.reduce((s,l)=>({vol:s.vol+(l.a.vol||0), mem:s.mem+(l.a.mem_acum||0), real:s.real+l.eDS, realC:s.realC+l.e, bl:s.bl+(l.a.vol||0)*(l.pbDS||0),
-    vm:s.vm+(l.a.peso||0)*Math.min(1,l.a.mem_pct||0), vr:s.vr+(l.a.peso||0)*Math.min(1,l.a.vol?l.eDS/l.a.vol:0)}), {vol:0,mem:0,real:0,realC:0,bl:0,vm:0,vr:0});
-  $("#cmpMem").innerHTML = `<div class="cmpHead"><h3>Avanço real × memória de avanço</h3><div class="sub">Status do cronograma em <b>${fDataC(DS)}</b>: o que a memória apropriou e o que os ciclos lançados mostram para cada atividade na mesma data${corte - 1 > DS ? `; a parte clara da barra azul é o real até ${fDataC(corte-1)}` : ""}</div></div>
+  const tm = linhas.reduce((s,l)=>({vol:s.vol+(l.a.vol||0), p6:s.p6+(l.a.vol||0)*(l.p6||0), real:s.real+l.eDS, realC:s.realC+l.e, bl:s.bl+(l.a.vol||0)*(l.pbDS||0),
+    vm:s.vm+(l.a.peso||0)*Math.min(1,l.p6||0), vr:s.vr+(l.a.peso||0)*Math.min(1,l.a.vol?l.eDS/l.a.vol:0)}), {vol:0,p6:0,real:0,realC:0,bl:0,vm:0,vr:0});
+  $("#cmpMem").innerHTML = `<div class="cmpHead"><h3>Avanço real × cronograma</h3><div class="sub">Status do cronograma em <b>${fDataC(DS)}</b>: o avanço de cada atividade no P6 e o que os ciclos lançados mostram para cada atividade na mesma data${corte - 1 > DS ? `; a parte clara da barra azul é o real até ${fDataC(corte-1)}` : ""}</div></div>
     <div class="cmpResumo">
-      <div><span class="sub">Memória ${fDataC(DS)}</span><b>${fN(tm.mem,2)
-} m³</b><span>${fN(tm.mem/tm.vol*100,2)
+      <div><span class="sub">Cronograma ${fDataC(DS)}</span><b>${fN(tm.p6,2)
+} m³</b><span>${fN(tm.p6/tm.vol*100,2)
 }% · R$ ${fN(tm.vm,2)
 }</span></div>
       <div><span class="sub">Real ${fDataC(DS)}</span><b>${fN(tm.real,2)
 } m³</b><span>${fN(tm.real/tm.vol*100,2)
 }% · R$ ${fN(tm.vr,2)
 }</span></div>
-      <div><span class="sub">Real − memória</span><b class="${tm.real >= tm.mem ? "pos" : "neg"}">${sinal(tm.real - tm.mem)}${fN(Math.abs(tm.real - tm.mem),2)
+      <div><span class="sub">Real − cronograma</span><b class="${tm.real >= tm.p6 ? "pos" : "neg"}">${sinal(tm.real - tm.p6)}${fN(Math.abs(tm.real - tm.p6),2)
 } m³</b><span>${sinal(tm.vr - tm.vm)}R$ ${fN(Math.abs(tm.vr - tm.vm),2)
 }</span></div>
       <div><span class="sub">Baseline previa</span><b>${fN(tm.bl,2)
 } m³</b><span>${fN(tm.bl/tm.vol*100,2)
 }% em ${fDataC(DS)}</span></div>
     </div>
-    <div class="legend"><span><i style="background:var(--s-ts13)"></i>Memória de avanço</span><span><i style="background:var(--s-ts12)"></i>Real (ciclos)</span><span><i style="background:var(--ink);width:2px;height:12px"></i>Baseline previa</span></div>
-    ${linhas.map(l => { const a = l.a, pm = a.mem_pct || 0, pr = a.vol ? l.eDS / a.vol : 0, prC = a.vol ? l.e / a.vol : 0;
+    <div class="legend"><span><i style="background:var(--s-ts13)"></i>Cronograma (P6)</span><span><i style="background:var(--s-ts12)"></i>Real (ciclos)</span><span><i style="background:var(--ink);width:2px;height:12px"></i>Baseline previa</span></div>
+    ${linhas.map(l => { const a = l.a, pm = l.p6, pr = a.vol ? l.eDS / a.vol : 0, prC = a.vol ? l.e / a.vol : 0;
       return `<div class="cmpRow"><div><b>${esc(a.rotulo)}</b><div class="sub">${a.id} · ${zonaTxt(a)}<br>previsto ${fN(a.vol,2)
 } m³</div></div>
-        ${barras(pm, pr, prC, l.pbDS)}${nums(a.mem_acum || 0, l.eDS, a.vol, a.peso, pm, pr)}</div>`; }).join("")}
+        ${barras(pm, pr, prC, l.pbDS)}${nums(pm == null ? null : pm * (a.vol || 0), l.eDS, a.vol, a.peso, pm, pr)}</div>`; }).join("")}
     <div class="cmpRow tot"><div><b>Total</b><div class="sub">previsto ${fN(tm.vol,2)
 } m³</div></div>
-      ${barras(tm.mem/tm.vol, tm.real/tm.vol, tm.realC/tm.vol, tm.bl/tm.vol)}${nums(tm.mem, tm.real, tm.vol, 0, 0, 0)}</div>`;
+      ${barras(tm.p6/tm.vol, tm.real/tm.vol, tm.realC/tm.vol, tm.bl/tm.vol)}${nums(tm.p6, tm.real, tm.vol, 0, 0, 0)}</div>`;
   // ---- prazos e ritmo (tabela enxuta) ----
   $("#tabCron").innerHTML = `<table class="ciclos"><thead><tr><th>Atividade</th><th>Executado em ${fDataC(corte-1)}</th><th>Baseline previa</th><th>Situação</th><th>Baseline</th><th>P6 atual</th><th>Ritmo ${JANELA_RITMO}d</th><th>Término no ritmo</th><th>Peso (R$)</th></tr></thead><tbody>
     ${linhas.map(l => { const a = l.a; return `<tr><td><b>${esc(a.rotulo)}</b></td>
@@ -729,7 +735,7 @@ function renderCronograma(){
 }</td></tr></tbody></table>`;
   $("#cronNota").innerHTML = `Apropriação automática pelo quadrante de cada ciclo (volume ${S.vol==="aj"?"ajustado pela batimetria":"nominal"}, rateado entre os quadrantes do ciclo; filtros de bacia/batelão/cota não se aplicam aqui). `
     + `Cota -14 dividida pelas colunas a partir da laje estaqueada: Fase 01 = I, H, G · Fase 02 = F, E, D · Fase 03 = C, B, A. Novo plano (arranjo A2): toda a área -12 do lado Norte, com ou sem quadrantes (N1–N87), conta na -15 Norte; o platô -10 Sul conta na -08; o platô -10 Norte (B1–B30 e o talude T1–T18) conta na -13 Norte, que ele substitui. `
-    + `Volumes previstos: memória de avanço; datas e pesos: cronograma P6. Baseline distribuída em curva em S dentro de cada atividade (como o P6); tendência P6 linear entre a data de status e o fim de cada atividade.`
+    + `Volumes previstos: informados na aba Atualizar dados; datas, pesos e avanço: cronograma P6. Baseline distribuída em curva em S dentro de cada atividade (como o P6); tendência P6 linear entre a data de status e o fim de cada atividade.`
     + (semZona > 1 ? ` ${fN(semZona,2)
 } m³ de ciclos sem quadrante identificado ficam fora das atividades.` : "");
 }
@@ -830,8 +836,9 @@ function agregarCelulas(limiteAte){
     const n = c.quads.length || 1;
     for (const q of c.quads) {
       if (S.bacia && baciaQ(q) && baciaQ(q) !== S.bacia) continue;     // quadrante da outra bacia
+      if (S.cota && cotaQ(c, q) !== +S.cota) continue;
       const o = m.get(q) || {q, vol:0, cic:0, ult:-Infinity, cota:0, ciclos:[], bacias:{}};
-      o.vol += (c.vol!=null ? volDe(c) : 0) / n; o.cic += 1; o.ult = Math.max(o.ult, r); o.cota = Math.min(o.cota, c.cota ?? 0);
+      o.vol += (c.vol!=null ? volDe(c) : 0) / n; o.cic += 1; o.ult = Math.max(o.ult, r); o.cota = Math.min(o.cota, cotaQ(c, q) ?? 0);
       o.ciclos.push(c); c.bacias.forEach(b => o.bacias[b] = (o.bacias[b]||0)+1);
       m.set(q, o);
     }
@@ -855,7 +862,7 @@ function escalaMapa(ag, lim){
     classe = o => Math.min(nC-1, Math.floor((o.ult - ini) / span * nC));
     legenda = cores.map((c,i) => [c, i === 0 ? "mais antiga" : i === nC-1 ? "mais recente" : ""]);
   } else {
-    const cs = [...new Set(S.dados.ciclos.map(c=>c.cota).filter(v=>v!=null))].sort((a,b)=>b-a);
+    const cs = [...new Set(S.dados.ciclos.flatMap(cotasDe))].sort((a,b)=>b-a);
     classe = o => Math.round((cs.indexOf(o.cota)+1) / cs.length * (nC-1));
     legenda = cs.map(v => [cores[Math.round((cs.indexOf(v)+1)/cs.length*(nC-1))], `${v} m`]);
   }
@@ -1104,9 +1111,9 @@ function renderDetalhe(){
   const cs = S.dados.ciclos.filter(c => c.quads.includes(S.sel)).sort((a,b)=>refData(a)-refData(b));
   const vol = cs.reduce((s,c)=>s+(c.vol!=null?volDe(c):0)/(c.quads.length||1),0);
   el.innerHTML = `<div class="head"><h2>Quadrante ${S.sel}</h2><button class="btn" id="limpaSel">×</button></div>
-    <div class="sub">${cs.length} ciclo(s) na obra · ${fN(vol)} m³ (rateado) · cotas ${[...new Set(cs.map(c=>c.cota))].join(", ")} m</div>
+    <div class="sub">${cs.length} ciclo(s) na obra · ${fN(vol)} m³ (rateado) · cotas ${[...new Set(cs.map(c=>cotaQ(c, S.sel)))].join(", ")} m</div>
     <table><tr><th>Ciclo</th><th>Data</th><th>Bat.</th><th>Cota</th><th>Quadrantes</th></tr>
-    ${cs.map(c=>`<tr style="${noPeriodo(c)?"":"opacity:.5"}"><td>${c.n}</td><td>${fDataC(refData(c))}</td><td>${esc(c.bat)}</td><td>${esc(c.cota)}</td><td>${esc(c.quadTxt)}</td></tr>`).join("")}</table>
+    ${cs.map(c=>`<tr style="${noPeriodo(c)?"":"opacity:.5"}"><td>${c.n}</td><td>${fDataC(refData(c))}</td><td>${esc(c.bat)}</td><td>${esc(cotaQ(c, S.sel))}</td><td>${esc(c.quadTxt)}</td></tr>`).join("")}</table>
     <div class="nota">Esmaecidos: fora do período selecionado.</div>`;
   $("#limpaSel").onclick = () => { S.sel = null; renderDetalhe(); };
 }
@@ -1152,7 +1159,7 @@ function renderGantt(cs){
 
 /* ============ Tabela ============ */
 const COLS = [
-  ["n","Ciclo",c=>c.n],["baciaTxt","Bacia",c=>c.baciaTxt],["quadTxt","Quadrantes",c=>c.quadTxt],["cota","Cota",c=>c.cota],["bat","Batelão",c=>c.bat],
+  ["n","Ciclo",c=>c.n],["baciaTxt","Bacia",c=>c.baciaTxt],["quadTxt","Quadrantes",c=>c.quadTxt],["cota","Cota",c=>c.cotas ? c.orig.cotas : c.cota],["bat","Batelão",c=>c.bat],
   ["ini","Início carga",c=>c.t.ini,fDH],["fim","Fim carga",c=>c.t.fim,fDH],["carga","Carga",c=>c.h.carga,fHr],["espera","Espera",c=>c.h.espera,fHr],
   ["sai","Saída",c=>c.t.sai,fDH],["des","Despejo",c=>c.t.des,fDH],["ret","Retorno",c=>c.t.ret,fDH],["total","Ciclo",c=>c.h.total,fHr],
   ["vol","Volume (m³)",c=>c.vol!=null?volDe(c):null,v=>fN(v)],["status","Situação",c=>c.status],
@@ -1222,8 +1229,8 @@ if (EDICAO) {
   };
 }
 function renderTabela(cs){
-  const {k,d} = S.sort, col = COLS.find(c=>c[0]===k);
-  const ord = [...cs].sort((a,b)=>{ const x = col[2](a), y = col[2](b); if (x==null) return 1; if (y==null) return -1; return (x>y?1:x<y?-1:0)*d; });
+  const {k,d} = S.sort, val = k === "cota" ? c => c.cota : COLS.find(c=>c[0]===k)[2];
+  const ord = [...cs].sort((a,b)=>{ const x = val(a), y = val(b); if (x==null) return 1; if (y==null) return -1; return (x>y?1:x<y?-1:0)*d; });
   $("#subTab").textContent = `${cs.length} ciclos no período · clique no cabeçalho para ordenar`;
   $("#tab").innerHTML = `<thead><tr>${COLS.map(c=>`<th tabindex="0" data-k="${c[0]}"${c[0]===k ? ` aria-sort="${d>0 ? "ascending" : "descending"}"` : ""}>${c[1]}${c[0]===k?(d>0?" ▲":" ▼"):""}</th>`).join("")}</tr></thead><tbody>${ord.map(c=>`<tr>${COLS.map(cc=>{
     const v = cc[2](c); let t = v==null ? "—" : cc[3] ? cc[3](v) : esc(v);
@@ -1245,16 +1252,16 @@ if (EDICAO) $("#btnCsv").onclick = () => {
 /* ============ Edição pontual de um ciclo (com login) ============
    Lança um ciclo novo ou corrige um existente a partir do RDO e grava só aquele documento no Firebase
    (controles/dragagem/ciclos/{0089}, fonte "manual"). */
-const CAMPOS_CIC = ["numero","batelao","rdo","quadrantes","bacia","cota","inicio_carga","fim_carga","saida","despejo","retorno","volume","obs_rdo"];
+const CAMPOS_CIC = ["numero","batelao","rdo","quadrantes","bacia","cota","cotas","inicio_carga","fim_carga","saida","despejo","retorno","volume","obs_rdo"];
 const HORAS_CIC = [["inicio_carga","Início do carregamento"],["fim_carga","Fim do carregamento"],["saida","Saída para despejo"],["despejo","Despejo"],["retorno","Retorno"]];
-const NOME_CIC = {numero:"Ciclo", batelao:"Batelão", rdo:"RDO", quadrantes:"Quadrantes", bacia:"Bacia", cota:"Cota", volume:"Volume", obs_rdo:"Observações",
+const NOME_CIC = {numero:"Ciclo", batelao:"Batelão", rdo:"RDO", quadrantes:"Quadrantes", bacia:"Bacia", cota:"Cota", cotas:"Cota por quadrante", volume:"Volume", obs_rdo:"Observações",
   ...Object.fromEntries(HORAS_CIC)};
 const sIso = s => s == null ? null : window.FB.minIso(Math.round(s * 1440));          // serial (dias) -> "AAAA-MM-DDTHH:MM"
 const isoS = v => v ? window.FB.isoMin(v) / 1440 : null;
 let CIC = null;                                    // {novo, antes (documento original), visto}
 
 function docDoCiclo(c){
-  return {numero:c.n, batelao:c.bat || null, rdo:c.orig?.rdo ?? null, quadrantes:c.quadTxt || null, bacia:c.bacia || null, cota:c.cota,
+  return {numero:c.n, batelao:c.bat || null, rdo:c.orig?.rdo ?? null, quadrantes:c.quadTxt || null, bacia:c.bacia || null, cota:c.cota, cotas:c.orig?.cotas ?? null,
     inicio_carga:sIso(c.t.ini), fim_carga:sIso(c.t.fim), saida:sIso(c.t.sai), despejo:sIso(c.t.des), retorno:sIso(c.t.ret),
     volume:c.estimado ? null : c.vol, obs_rdo:c.orig?.obs ?? null};
 }
@@ -1279,7 +1286,7 @@ function abrirCiclo(n){
   f.elements.bacia.value = baciaDosQuadrantes(d.quadrantes) ?? (c ? d.bacia ?? "" : "");
   $("#dlCota").innerHTML = [...new Set(cs.map(x => x.cota).filter(v => v != null))].map(v => `<option value="${v}">`).join("");
   $("#dlgTit").textContent = c ? `Editar ciclo ${c.n}` : "Novo ciclo";
-  validarCiclo(); $("#dlgCiclo").showModal();
+  pedirCotas(); validarCiclo(); $("#dlgCiclo").showModal();
   (c ? f.elements.quadrantes : f.elements.inicio_carga).focus();
 }
 function lerFormCiclo(){
@@ -1288,12 +1295,38 @@ function lerFormCiclo(){
   const d = {numero:num("numero"), batelao:(txt("batelao") || "").toUpperCase().replace(/\s+/g,"") || null, rdo:txt("rdo"),
     quadrantes: qt && !ql.erros.length ? ql.lista.join("/") : qt,
     bacia: baciaDosQuadrantes(qt) ?? CIC?.antes?.bacia ?? null, cota:num("cota"), volume:num("volume"), obs_rdo:txt("obs_rdo")};
+  d.cotas = null;
+  if (platosMisturados(ql.lista)) {
+    const cq = lerCotas(f.cotas.value), v = ql.lista.map(q => cq[q]).filter(x => x != null);
+    d.cotas = cotasTxt(cq, ql.lista) || null; d.cota = v.length ? Math.min(...v) : null;
+  }
   HORAS_CIC.forEach(([k]) => d[k] = f[k].value || null);
   return d;
 }
+/** quadrantes em platôs de cotas diferentes: troca o campo Cota por um campo para cada quadrante */
+function pedirCotas(){
+  const f = $("#fCiclo").elements, lista = lerQuadrantes(f.quadrantes.value).lista, mist = platosMisturados(lista), box = $("#cicCotas");
+  box.hidden = !mist; f.cota.closest("label").hidden = mist;
+  if (!mist) return;
+  const cq = lerCotas(f.cotas.value);
+  $("#cicCotasQ").innerHTML = lista.map(q => { const p = platoDe(q);
+    return `<label>${esc(q)} <input type="number" step="0.5" data-cq="${esc(q)}" value="${cq[q] ?? ""}" list="dlCota"><span class="dica">${p == null ? "fora do mapa" : `platô ${p} m`}</span></label>`; }).join("");
+}
 /** volume da última carga lançada antes do ciclo n */
 const volTipico = n => S.dados.ciclos.filter(c => c.n < n && c.vol != null && !c.estimado).sort((a,b) => b.n - a.n)[0]?.vol ?? VOL_CARGA;
-const PLATO = {sul5: -5, norte10: -10};             // áreas do mapa com cota de projeto única
+const PLATO = {sul: -12, norte: -12, sul5: -10, norte10: -10};   // cota de projeto de cada área do mapa (plano RA2-B); a sul5 já foi -8 e -5
+const platoDe = q => PLATO[window.MAPA_BASE?.malha?.[q]?.bloco];
+const platosMisturados = lista => new Set(lista.map(platoDe).filter(p => p != null)).size > 1;
+/** "N46: -12 / B11: -10" <-> {N46: -12, B11: -10}; pedaço não reconhecido é ignorado (a importação confere) */
+function lerCotas(txt){
+  const o = {};
+  for (const p of String(txt ?? "").split("/")) {
+    const m = p.match(/^\s*([A-Za-z0-9]+)\s*:\s*(-?\d+(?:[.,]\d+)?)\s*m?\s*$/), q = m && lerQuadrantes(m[1]).lista[0];
+    if (q) o[q] = +m[2].replace(",", ".");
+  }
+  return o;
+}
+const cotasTxt = (o, lista = Object.keys(o)) => lista.filter(q => o[q] != null).map(q => `${q}: ${String(o[q]).replace(".", ",")}`).join(" / ");
 /** o que não pode ser verdade num ciclo, venha do formulário ou da planilha: {erros, avisos}
     outros = ciclos já lançados [{n, bat, ini, ret}], para conferir a sequência do batelão */
 function conferirCiclo(d, outros = S.dados.ciclos.map(c => ({n:c.n, bat:c.bat, ini:c.t.ini, ret:c.t.ret}))){
@@ -1312,11 +1345,12 @@ function conferirCiclo(d, outros = S.dados.ciclos.map(c => ({n:c.n, bat:c.bat, i
     else if (ant && (v - ant.v) * 24 > 36) avisos.push(`${fN((v - ant.v) * 24, 1)} h entre ${ant.nome.toLowerCase()} e ${nome.toLowerCase()} — confira a data`);
     ant = {v, nome};
   });
-  if (d.cota != null && !(d.cota < 0 && d.cota > -30)) erros.push(`cota ${fN(d.cota, 2)} impossível (use negativa, ex.: -12)`);
+  const cq = lerCotas(d.cotas);
+  new Set([d.cota, ...Object.values(cq)]).forEach(v => { if (v != null && !(v < 0 && v > -30)) erros.push(`cota ${fN(v, 2)} impossível (use negativa, ex.: -12)`); });
   if (d.volume != null && !(d.volume > 0)) erros.push("o volume tem de ser maior que zero");
   else if (d.volume > 1.5 * volTipico(d.numero)) avisos.push(`volume de ${fN(d.volume)} m³, bem acima da carga anterior (${fN(volTipico(d.numero))} m³)`);
-  const difere = d.cota == null ? [] : lerQuadrantes(d.quadrantes).lista.map(q => [q, PLATO[window.MAPA_BASE?.malha?.[q]?.bloco]]).filter(([,p]) => p != null && p !== d.cota);
-  if (difere.length) avisos.push(`cota ${fN(d.cota, 1)}, mas ${difere.map(([q,p]) => `${q} é do platô ${p}`).join(", ")}`);
+  const difere = lerQuadrantes(d.quadrantes).lista.map(q => [q, cq[q] ?? d.cota, platoDe(q)]).filter(([,v,p]) => v != null && p != null && p !== v);
+  if (difere.length) avisos.push(`cota diferente da do platô: ${difere.map(([q,v,p]) => `${q} é do platô ${p} e está com ${fN(v, v % 1 ? 1 : 0)}`).join(", ")}`);
   if (d.batelao && !S.dados.ciclos.some(c => c.n !== d.numero && c.bat === d.batelao)) avisos.push(`o batelão ${d.batelao} não aparece em nenhum outro ciclo — confira o nome`);
   // o mesmo batelão não pode começar a carregar antes de voltar do ciclo anterior dele
   const ini = isoS(d.inicio_carga), ret = isoS(d.retorno), meus = outros.filter(c => c.bat === d.batelao).sort((a,b) => a.n - b.n);
@@ -1332,6 +1366,8 @@ function validarCiclo(){
   else if (CIC?.novo && S.dados.ciclos.some(c => c.n === d.numero)) erros.push(`o ciclo ${d.numero} já existe — use o ✎ dele na tabela`);
   else if (CIC?.novo && d.numero !== proximoCiclo()) avisos.push(`número fora da sequência: o próximo ciclo é o ${proximoCiclo()}`);
   const q = lerQuadrantes(d.quadrantes);
+  if (platosMisturados(q.lista)) { const cq = lerCotas(d.cotas), sem = q.lista.filter(x => cq[x] == null);
+    if (sem.length) erros.push(`quadrantes em platôs de cotas diferentes: informe a cota de ${sem.join(", ")}`); }
   if (!d.quadrantes) avisos.push("sem quadrante: o ciclo não aparece no mapa nem entra no filtro de bacia");
   if (q.erros.length) avisos.push(`quadrante não reconhecido: ${q.erros.join(", ")}`);
   const fora = q.lista.filter(x => window.MAPA_BASE?.malha && !window.MAPA_BASE.malha[x]);
@@ -1384,7 +1420,10 @@ if (EDICAO) {
   $("#btnCicExcluir").onclick = excluirCiclo;
   const f = $("#fCiclo");
   f.addEventListener("input", e => {
-    if (e.target.name === "quadrantes") f.elements.bacia.value = baciaDosQuadrantes(e.target.value) ?? (CIC?.antes?.bacia || "");
+    if (e.target.name === "quadrantes") { f.elements.bacia.value = baciaDosQuadrantes(e.target.value) ?? (CIC?.antes?.bacia || ""); pedirCotas(); }
+    if (e.target.dataset.cq) {                     // guarda no campo escondido, para não perder ao mexer nos quadrantes
+      const o = lerCotas(f.elements.cotas.value); o[e.target.dataset.cq] = e.target.value === "" ? null : +e.target.value; f.elements.cotas.value = cotasTxt(o);
+    }
     if (e.target.name === "despejo" && e.target.value && f.elements.volume.value === "") f.elements.volume.value = volTipico(+f.elements.numero.value || Infinity);
     validarCiclo();
   });
