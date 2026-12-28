@@ -26,9 +26,13 @@ Fontes:
   C-TOPO-FEAT e traços do talude = linhas C-TOPO-FEAT. O DXF tem 44 MB: a 1ª leitura grava cad/A2-areas.json, que
   pode ser passado no lugar dele.
 
+- Novo plano RA2-B (opcional, ACAD-WS-F3-CON-ENG-GEN-DRA-DWG-00001-RA2-B NOVO PLANO) — por último, refaz a malha toda
+  com as células desenhadas (ver aplicar_novo_plano): B1-B30 (-10 Norte), N66-N88, T1-T19 (talude) e A1/A3 (-10 Sul).
+
 Uso (DWG -> DXF com o ODA File Converter):
   python gerar_mapa_base.py --arranjo cad/ARRANJO-R01-topografia.dxf       --executivo cad/WS-F3-CON-ENG-GEN-DRA-DWG-00001-A.dxf --plano cad/PLANO-DRAGAGEM-REV03.dxf \
-      --quadriculos cad/QUADRICULOS-R03.dxf --a2 cad/A2-areas.json
+      --quadriculos cad/QUADRICULOS-R03.dxf --a2 cad/A2-areas.json \
+      --novo-plano cad/PLANO-RA2-B.dxf
 """
 import argparse
 import json
@@ -597,6 +601,74 @@ def ajustar_talude(crista, talude, lim, borda, novas):
     return nova, tal
 
 
+def aplicar_novo_plano(fn, malha, folga=2):
+    """RA2-B: cada rótulo fica com a face fechada das linhas da malha (cores 1, 2 e 42) que o contém. As linhas são esticadas
+    'folga' m porque no desenho algumas param antes de encostar na vizinha. Rótulo fora da sua célula (as pequenas, na
+    borda) pega a face livre mais próxima. Dois rótulos iguais (o desenho tem dois B5) viram uma célula só.
+    Blocos: T1-T18 (talude entre a -12 e a -10 Norte) vão com a -10 Norte, como a coluna 1 e o T19 vão com a -10 Sul."""
+    msp = ezdxf.readfile(fn).modelspace()
+    segs = set()
+    for e in disassemble.recursive_decompose(msp):
+        if e.dxftype() in ("LINE", "LWPOLYLINE") and e.dxf.layer == "0" and e.dxf.color in (1, 2, 42):
+            for q in pontos(e):
+                for a, b in zip(q, q[1:]):
+                    L = math.dist(a, b)
+                    if L > 0.05 and dentro([a, b]):
+                        d = ((b[0] - a[0]) / L * folga, (b[1] - a[1]) / L * folga)
+                        a, b = (round(a[0] - d[0], 2), round(a[1] - d[1], 2)), (round(b[0] + d[0], 2), round(b[1] + d[1], 2))
+                        segs.add((min(a, b), max(a, b)))
+    def limpa(f):                                   # tira as pontas soltas (ida e volta na mesma linha) e os vértices alinhados
+        k = lambda q: (round(q[0], 1), round(q[1], 1)); mudou = True
+        while mudou and len(f) > 2:
+            mudou = False
+            for i in range(len(f)):
+                a, b, c = f[i - 1], f[i], f[(i + 1) % len(f)]
+                if k(a) == k(b) or k(a) == k(c) or abs((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])) < 0.05 * math.dist(a, c):
+                    f = f[:i] + f[i + 1:]; mudou = True; break
+        return f
+    F = [(A, limpa(f)) for A, f in _faces(list(segs)) if 4 < A < 200]
+    F = [(A, f) for A, f in F if len(f) > 2]
+    rot = {}
+    for a in msp.query("ATTDEF"):
+        t = a.dxf.tag.strip().upper()
+        ap = a.dxf.align_point if a.dxf.hasattr("align_point") else a.dxf.insert
+        if re.fullmatch(r"[ABNT]\d{1,2}|\d{1,2}[A-Z]", t) and dentro([(ap.x, ap.y)]):
+            rot.setdefault(t, set()).add((round(ap.x), round(ap.y + a.dxf.height / 2)))
+    rotulos_ = [(t, p) for t, ps in rot.items() for p in ps]
+    dist = lambda p, f: 0 if dentro_pol(p, f) else min(math.dist(p, (a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u))
+                                                      for a, b in zip(f, f[1:] + f[:1]) for u in (0, .25, .5, .75))
+    pares = sorted((dist(p, f), math.dist(p, np.mean(f, axis=0)), i, j) for i, (t, p) in enumerate(rotulos_) for j, (A, f) in enumerate(F)
+                   if math.dist(p, f[0]) < 30)
+    de, usada = {}, set()
+    for d, _, i, j in pares:
+        if i not in de and j not in usada and d < 8: de[i] = (j, d); usada.add(j)
+    falta = [rotulos_[i][0] for i in range(len(rotulos_)) if i not in de]
+    assert not falta, f"novo plano: sem célula para {falta}"
+    print("  novo plano: rótulos fora da própria célula:", [(rotulos_[i][0], round(d, 1)) for i, (j, d) in de.items() if d > 0])
+    nova = {}
+    for t in rot:
+        fs = [F[de[i][0]][1] for i, (u, _) in enumerate(rotulos_) if u == t]
+        pol = fs[0]
+        if len(fs) > 1:                              # células vizinhas de mesmo nome: contorno da união (fecho convexo)
+            pts = sorted({tuple(q) for f in fs for q in f}); cz = lambda o, a, b: (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); pol = []
+            for L in (pts, pts[::-1]):
+                h = []
+                for q in L:
+                    while len(h) > 1 and cz(h[-2], h[-1], q) <= 0: h.pop()
+                    h.append(q)
+                pol += h[:-1]
+            print(f"  novo plano: {len(fs)} células com o nome {t} (viram uma só)")
+        A = [a[0] * b[1] - b[0] * a[1] for a, b in zip(pol, pol[1:] + pol[:1])]      # centroide de área
+        ox, oy = pol[0]; tri = [((b[0] - ox) * (c[1] - oy) - (b[1] - oy) * (c[0] - ox), (ox + b[0] + c[0]) / 3, (oy + b[1] + c[1]) / 3) for b, c in zip(pol[1:], pol[2:])]
+        S = sum(w for w, _, _ in tri); c = (sum(w * x for w, x, _ in tri) / S, sum(w * y for w, _, y in tri) / S)
+        bloco = ("norte10" if t[0] == "B" or (t[0] == "T" and t != "T19") else "sul5" if t[0] in "AT" else "norte" if t[0] == "N"
+                 else malha[t]["bloco"])
+        nova[t] = {"c": [round(c[0], 2), round(c[1], 2)], "p": [[round(x, 2), round(y, 2)] for x, y in pol], "bloco": bloco}
+    sairam = sorted(set(malha) - set(nova)); assert not sairam, f"novo plano: saíram {sairam}"
+    print(f"  novo plano: {len(nova)} células, {len(set(nova) - set(malha))} novas")
+    return nova
+
+
 COTA_A2 = {85: ("-12", None), 11: ("-10", "Norte"), 215: ("-10", "Sul")}
 
 
@@ -637,6 +709,7 @@ def main():
     ap.add_argument("--plano")
     ap.add_argument("--quadriculos")
     ap.add_argument("--a2")
+    ap.add_argument("--novo-plano")
     a = ap.parse_args()
     malha, blocos, ang, platos, crista, talude, vertices = ler_arranjo(a.arranjo)
     apelidos = {}
@@ -651,9 +724,12 @@ def main():
         # áreas do plano anterior (-12 junto ao cais e -5; o -12 Norte da antiga -13 é área nova): contorno para separar o novo do antigo
         antigas = [{"p": p["p"], "cota": p["cota"]} for p in platos if not p.get("nome")]
         platos, crista, talude = ler_a2(a.a2)
+    if a.novo_plano:
+        malha = aplicar_novo_plano(a.novo_plano, malha)
+        blocos = blocos + [{"id": "norte10", "nome": "Norte (platô -10)", "aprox": False}]
     ex = ler_executivo(a.executivo)
     dados = {
-        "fonte": " + ".join(os.path.basename(f) for f in (a.arranjo, a.plano, a.quadriculos, a.a2) if f),
+        "fonte": " + ".join(os.path.basename(f) for f in (a.arranjo, a.plano, a.quadriculos, a.a2, a.novo_plano) if f),
         "malha": malha,
         "apelidos": apelidos,
         "blocos": blocos,

@@ -63,13 +63,13 @@ def norm_quad(q):
     out = []
     for p in partes:
         m = re.fullmatch(r"([A-Z])(\d{1,2})", p)
-        # N1-N65 = malha N (plano REV 03 + quadrículos R03): "N17" fica N17, não vira 17N
-        out.append(f"{m[2]}{m[1]}" if m and not (m[1] == "N" and 1 <= int(m[2]) <= 65) else p)
+        # malhas de letra + número do plano RA2-B: "N17" fica N17, não vira 17N
+        out.append(f"{m[2]}{m[1]}" if m and not 1 <= int(m[2]) <= {"N": 88, "B": 30, "T": 19, "A": 3}.get(m[1], 0) else p)
     return "/".join(out)
 
 
 def quad_ok(q):
-    return bool(q) and all(re.fullmatch(r"\d{1,2}[A-Z]|N\d{1,2}", p) for p in q.split("/"))
+    return bool(q) and all(re.fullmatch(r"\d{1,2}[A-Z]|[ABNT]\d{1,2}", p) for p in q.split("/"))
 
 
 def ler_ciclos(fn):

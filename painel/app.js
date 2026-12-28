@@ -63,8 +63,8 @@ function lerQuadrantes(txt){
   const out = new Set(), erros = [];
   if (txt == null) return {lista:[], erros};
   const norm = t => { t = t.trim().toUpperCase().replace(/\s+/g,"");
-    // malha N1-N65 (REV 03 + quadrículos R03): "N17" é a célula N17, não 17N
-    if (/^N\d{1,2}$/.test(t) && window.MAPA_BASE?.malha?.[t]) return {r:"", c:t};
+    // malhas de letra + número (N, B, T, A — plano RA2-B): "N17" é a célula N17, não 17N; "B5" (-10 Norte) não é 5B
+    if (/^[ABNT]\d{1,2}$/.test(t) && window.MAPA_BASE?.malha?.[t]) return {r:"", c:t};
     let m = t.match(/^(\d{1,2})([A-Z])$/);
     // "29N" que não existe na malha Norte = N29 da malha nova (o RDO 066 escreve assim)
     if (m && m[2] === "N" && !window.MAPA_BASE?.malha?.[t] && window.MAPA_BASE?.malha?.["N" + +m[1]]) return {r:"", c:"N" + +m[1]};
@@ -87,7 +87,7 @@ function lerQuadrantes(txt){
    malha Norte (cota -15, de 9X/10X em diante) = Norte — confere com os platôs do projeto executivo DRA-DWG-00001-A.
    pesoB = fração do ciclo em cada bacia (quadrantes rateados igualmente, como no mapa). Sem quadrante reconhecido,
    vale a bacia digitada. */
-const baciaQ = q => { const b = window.MAPA_BASE?.malha?.[q]?.bloco; return !b ? null : b === "norte" ? "NORTE" : "SUL"; };
+const baciaQ = q => { const b = window.MAPA_BASE?.malha?.[q]?.bloco; return !b ? null : b.startsWith("norte") ? "NORTE" : "SUL"; };
 function pesoBacias(quads, declarada){
   const p = {}; let n = 0;
   quads.forEach(q => { const b = baciaQ(q); if (b) { p[b] = (p[b] || 0) + 1; n++; } });
@@ -673,7 +673,7 @@ function renderCronograma(){
 } na memória × R$ ${fN(peso*Math.min(1,pr),2)
 } real (${sinal(pr - pm)}R$ ${fN(Math.abs(peso*(Math.min(1,pr)-Math.min(1,pm))),2)
 })</div>` : ""}</div>`;
-  const zonaTxt = a => a.letras ? `colunas ${[...a.letras].reverse().join(", ")}` : a.bloco === "sul5" ? "quadrantes 1–3 e platô -10 Sul" : a.bloco === "norte" ? "malha Norte (9–16 e N1–N65) e área -12 Norte" : "fora da malha";
+  const zonaTxt = a => a.letras ? `colunas ${[...a.letras].reverse().join(", ")}` : a.bloco === "sul5" ? "quadrantes 1–3, A1, A3 e T19 (platô -10 Sul)" : a.bloco === "norte" ? "malha Norte (9–16 e N1–N88) e área -12 Norte" : "fora da malha";
   const tm = linhas.reduce((s,l)=>({vol:s.vol+(l.a.vol||0), mem:s.mem+(l.a.mem_acum||0), real:s.real+l.eDS, realC:s.realC+l.e, bl:s.bl+(l.a.vol||0)*(l.pbDS||0),
     vm:s.vm+(l.a.peso||0)*Math.min(1,l.a.mem_pct||0), vr:s.vr+(l.a.peso||0)*Math.min(1,l.a.vol?l.eDS/l.a.vol:0)}), {vol:0,mem:0,real:0,realC:0,bl:0,vm:0,vr:0});
   $("#cmpMem").innerHTML = `<div class="cmpHead"><h3>Avanço real × memória de avanço</h3><div class="sub">Status do cronograma em <b>${fDataC(DS)}</b>: o que a memória apropriou e o que os ciclos lançados mostram para cada atividade na mesma data${corte - 1 > DS ? `; a parte clara da barra azul é o real até ${fDataC(corte-1)}` : ""}</div></div>
@@ -718,10 +718,10 @@ function renderCronograma(){
 }%</td><td colspan="6"></td><td>${fN(tot.peso,2)
 }</td></tr></tbody></table>`;
   $("#cronNota").innerHTML = `Apropriação automática pelo quadrante de cada ciclo (volume ${S.vol==="aj"?"ajustado pela batimetria":"nominal"}, rateado entre os quadrantes do ciclo; filtros de bacia/batelão/cota não se aplicam aqui). `
-    + `Cota -14 dividida pelas colunas a partir da laje estaqueada: Fase 01 = I, H, G · Fase 02 = F, E, D · Fase 03 = C, B, A. Novo plano (arranjo A2): toda a área -12 do lado Norte, com ou sem quadrantes (N1–N65 e o miolo entre as malhas), conta na -15 Norte; o platô -10 Sul conta na -08; o platô -10 Norte ainda não tem atividade (vai substituir a -13). `
+    + `Cota -14 dividida pelas colunas a partir da laje estaqueada: Fase 01 = I, H, G · Fase 02 = F, E, D · Fase 03 = C, B, A. Novo plano (arranjo A2): toda a área -12 do lado Norte, com ou sem quadrantes (N1–N88), conta na -15 Norte; o platô -10 Sul conta na -08; o platô -10 Norte (B1–B30 e o talude T1–T18) ainda não tem atividade (vai substituir a -13). `
     + `Volumes previstos: memória de avanço; datas e pesos: cronograma P6. Baseline distribuída em curva em S dentro de cada atividade (como o P6); tendência P6 linear entre a data de status e o fim de cada atividade.`
     + (semZona > 1 ? ` ${fN(semZona,2)
-} m³ de ciclos sem quadrante identificado ficam fora das atividades.` : "");
+} m³ de ciclos na -10 Norte ou sem quadrante identificado ficam fora das atividades.` : "");
 }
 
 /* Simulação no mapa: avanço previsto pela baseline × real, por quadrante, dia a dia */
@@ -757,7 +757,7 @@ function renderFases(){
       const p = !at ? 0 : modo === "bl" ? pBL(at) : (cel.get(q) || 0) / ((at.vol || 1) / nCel.get(at.id));
       const fill = p > 0.005 ? cor(p) : "transparent", ct = p > 0.005 ? (luz(fill) < 0.2 ? "#fff" : "#0b1a2e") : "var(--muted)";
       o += `<g class="celF" data-q="${q}" data-p="${p}"><path d="${G.dCel(q)}" fill="${fill}" stroke="var(--cell-line)" stroke-width=".4"/></g>`;
-      rot += `<text x="${cx.toFixed(1)}" y="${(cy+1.4).toFixed(1)}" text-anchor="middle" font-size="${JUNC(q) ? 3 : 3.6}" fill="${ct}" pointer-events="none"${p > 0.005 ? "" : ' opacity=".45"'}>${q}</text>`;
+      rot += `<text x="${cx.toFixed(1)}" y="${(cy+1.4).toFixed(1)}" text-anchor="middle" font-size="${PEQ(q) ? 3 : 3.6}" fill="${ct}" pointer-events="none"${p > 0.005 ? "" : ' opacity=".45"'}>${q}</text>`;
     });
     // platôs sem quadrantes ligados a uma atividade (REV 03: -12 Norte conta na -15 Norte): previsto pinta, real não tem ciclos
     o += rot + contornosZonas(a => fN((modo === "bl" ? pBL(a) : pRe(a)) * 100,2)
@@ -796,7 +796,7 @@ function renderFases(){
 } m³</td><td>${dif((vR-vB)/vT)}</td></tr></tbody></table>`;
   $("#fasesNota").innerHTML = `Previsto: volume de cada atividade distribuído por igual entre os seus quadrantes e, no tempo, em linha reta entre o início e o fim da baseline. `
     + `Real: volume ${S.vol === "aj" ? "ajustado" : "nominal"} acumulado de cada quadrante até o dia, como % da sua cota-parte do previsto (pode passar de 100% onde houve mais de uma passada). `
-    + `Toda a área -12 do lado Norte (quadrantes N1–N65 e o miolo sem quadrantes) entra na -15 Norte; o platô -10 Sul, na -08. Datas dos ciclos pela ${({ini:"data de início do carregamento", fim:"data de fim do carregamento", desc:"data do despejo"})[S.ref] || "data do ciclo"}.`;
+    + `Toda a área -12 do lado Norte (quadrantes N1–N88) entra na -15 Norte; o platô -10 Sul, na -08. Datas dos ciclos pela ${({ini:"data de início do carregamento", fim:"data de fim do carregamento", desc:"data do despejo"})[S.ref] || "data do ciclo"}.`;
 }
 
 /* ============ Mapa ============ */
@@ -966,7 +966,7 @@ function contornosZonas(txt){
 }
 /* geometria da planta, comum ao mapa do Painel e aos mapas do Cronograma */
 let GEO = null;
-const JUNC = q => geoMapa().juncao.has(q);
+const PEQ = q => geoMapa().pequenas.has(q);
 function geoMapa(){
   if (GEO) return GEO;
   const B = window.MAPA_BASE, M = B.malha;
@@ -1007,9 +1007,6 @@ function geoMapa(){
       if (cenV.filter(([x, y]) => dentroPol([x, y], v)).length > 30) return null;   // platô da bacia toda (-12): sem rótulo
       const y = Math.max(...v.map(p=>p[1])), b = v.filter(p => p[1] > y - 4); return [b.reduce((s,p)=>s+p[0],0)/b.length, y, nome]; })
     .filter(Boolean).filter(([x, y, , dentro]) => dentro || !cenV.some(([cx, cy]) => Math.abs(cx - x) < 16 && Math.abs(cy - y - 4) < 7));
-  // Polígonos na vista. Na junção das malhas o desenho sobrepõe 9X/10X (Norte) a 4A/5A (Sul) em meia célula:
-  // células mais próximas que um passo da malha são cortadas por uma reta no meio da faixa comum e cada uma fica com o seu lado
-  // (a faixa comum é dividida ao meio). Nas demais nada muda.
   const poly = Object.fromEntries(vis.map(q => [q, M[q].p.map(V)]));
   const cen = Object.fromEntries(vis.map(q => [q, V(M[q].c)]));
   const corta = (P, m, d) => {           // mantém (p - m)·d <= 0 (Sutherland–Hodgman, um semiplano)
@@ -1019,29 +1016,21 @@ function geoMapa(){
       if ((fa < 0) !== (fb < 0) && fa !== fb) { const t = fa / (fa - fb); out.push([a[0] + t*(b[0]-a[0]), a[1] + t*(b[1]-a[1])]); } });
     return out;
   };
-  const juncao = new Set();
-  vis.forEach((p, i) => vis.slice(i+1).forEach(q => {
-    const [ax, ay] = cen[p], [bx, by] = cen[q], dist = Math.hypot(bx-ax, by-ay);
-    if (dist >= 9.3) return;
-    const m = [(ax+bx)/2, (ay+by)/2], d = Math.abs(bx-ax) >= Math.abs(by-ay) ? [bx-ax, 0] : [0, by-ay];   // corte reto, na direção da malha
-    poly[p] = corta(poly[p], m, d); poly[q] = corta(poly[q], m, [-d[0], -d[1]]);
-    if (M[p].bloco !== M[q].bloco) { juncao.add(p); juncao.add(q); }
-  }));
+  const area = P => Math.abs(P.reduce((s, [x, y], i) => { const [u, v] = P[(i+1) % P.length]; return s + x*v - u*y; }, 0)) / 2;
+  const pequenas = new Set(vis.filter(q => area(poly[q]) < 80));          // cortadas pela borda ou pelo talude: rótulo menor
   // áreas sem quadrantes que contam numa atividade: o platô -12 do lado Norte (à direita da malha Sul) vai na -15 Norte;
   // o platô -10 Sul vai na atividade dos quadrantes 1–3 (antigo platô -5). A -10 Norte entra quando o cronograma mudar.
-  const xSul = Math.max(...vis.filter(q => M[q].bloco !== "norte").flatMap(q => poly[q].map(p => p[0])));
+  const xSul = Math.max(...vis.filter(q => M[q].bloco.startsWith("sul")).flatMap(q => poly[q].map(p => p[0])));
   const p12 = B.camadas.plato.find(c => c.cota === "-12" && !c.nome), p10s = B.camadas.plato.find(c => c.nome === "Sul");
   const extras = [p12 && {bloco: "norte", P: corta(p12.p.slice(0, -1).map(V), [xSul, 0], [-1, 0])},
     p10s && {bloco: "sul5", P: p10s.p.slice(0, -1).map(V)}].filter(e => e && e.P.length > 2);
   const yc = B.camadas.cais.flatMap(c => c.p).map(V).map(p => p[1]).filter(y => y >= y0), yCais = yc.length ? (Math.min(...yc) + Math.max(...yc)) / 2 : y0 + 9;
-  const centro = P => [P.reduce((s, p) => s + p[0], 0) / P.length, P.reduce((s, p) => s + p[1], 0) / P.length];
-  const lab = Object.fromEntries(vis.map(q => [q, juncao.has(q) ? centro(poly[q]) : cen[q]]));
-  const dCel = q => { const [cx, cy] = juncao.has(q) ? centro(poly[q]) : cen[q];
+  const dCel = q => { const [cx, cy] = cen[q];
     return poly[q].map(([x,y],i) => `${i?"L":"M"}${(cx+(x-cx)*.93).toFixed(2)},${(cy+(y-cy)*.93).toFixed(2)}`).join("") + "Z"; };
-  return GEO = {B, M, V, Vd, vis, box:[x0, y0, x1, y1], pth, base, rotPlatos, dCel, lab, poly, juncao, extras, yCais};
+  return GEO = {B, M, V, Vd, vis, box:[x0, y0, x1, y1], pth, base, rotPlatos, dCel, lab: cen, poly, pequenas, semCel: B.camadas.plato.some(c => !temCel(c)), extras, yCais};
 }
 function renderMapaReal(){
-  const {B, M, V, Vd, vis, box:[x0, y0, x1, y1], base, rotPlatos, dCel: dCelQ, lab} = geoMapa();
+  const {B, M, V, Vd, vis, box:[x0, y0, x1, y1], base, rotPlatos, dCel: dCelQ, lab, semCel} = geoMapa();
   const lim = S.replay != null ? S.de + S.replay + 1 : null, dia = S.replay != null ? S.de + S.replay : null;
   const ag = agregarCelulas(lim), {cores, nC, classe, legenda} = escalaMapa(ag, lim);
   const noDado = new Set(S.dados.ciclos.flatMap(c=>c.quads));
@@ -1055,13 +1044,13 @@ function renderMapaReal(){
     const sel = S.sel === q;
     const corTxt = ag1 ? (luz(fill) < 0.2 ? "#fff" : "#0b1a2e") : "var(--muted)";
     o += `<g class="cel" data-q="${q}" role="button" aria-label="Quadrante ${q}"><path d="${dCel}" stroke-linejoin="round" fill="${fill}" stroke="${hoje||sel ? "var(--ink)" : "var(--cell-line)"}" stroke-width="${hoje||sel ? 1.2 : .4}"/></g>`;
-    rot += `<text x="${cx.toFixed(1)}" y="${(cy+1.4).toFixed(1)}" text-anchor="middle" font-size="${JUNC(q) ? 3 : 3.6}" fill="${corTxt}" pointer-events="none" ${ag1||noDado.has(q)?"":'opacity=".45"'}>${q}</text>`;
+    rot += `<text x="${cx.toFixed(1)}" y="${(cy+1.4).toFixed(1)}" text-anchor="middle" font-size="${PEQ(q) ? 3 : 3.6}" fill="${corTxt}" pointer-events="none" ${ag1||noDado.has(q)?"":'opacity=".45"'}>${q}</text>`;
   });
   o += rot + rotulosMapa() + `</g>` + norteEscala();
   const naoLoc = [...noDado].filter(q => !M[q]);
   const lgH = `<div class="legend" style="margin-top:8px">${legenda.map(([c,t])=>`<span><i style="background:${c}"></i>${t}</span>`).join("")}
     <span><i style="background:var(--card);border:1px dashed var(--muted)"></i>Platô de projeto</span>
-    <span><i style="background:repeating-linear-gradient(45deg,var(--muted) 0 1px,transparent 1px 4px);border:1px dashed var(--muted);opacity:.7"></i>Área sem quadrantes</span>
+    ${semCel ? '<span><i style="background:repeating-linear-gradient(45deg,var(--muted) 0 1px,transparent 1px 4px);border:1px dashed var(--muted);opacity:.7"></i>Área sem quadrantes</span>' : ""}
     <span><i style="background:color-mix(in srgb,var(--brand) 6%,var(--card));border:1px solid var(--muted)"></i>Talude</span>
     ${(window.MAPA_BASE.camadas.antigas||[]).length ? '<span><i style="border:1px dotted var(--ink);opacity:.5"></i>Limite do plano anterior</span>' : ""}
     ${window.MAPA_FUNDO ? "" : '<span><i style="background:var(--cell-line)"></i>Cais</span>'}    ${dia!=null?'<span><i style="border:2px solid var(--ink)"></i>dragado no dia</span>':""}</div>`;

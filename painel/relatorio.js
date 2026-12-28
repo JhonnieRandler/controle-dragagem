@@ -107,7 +107,7 @@
       const v = ag.get(q), fill = v ? SEQ[classe(v)] : "transparent", [cx, cy] = lab[q];
       const corTxt = v ? (luz(fill) < 0.2 ? "#fff" : "#0b1a2e") : COR.muted;
       o += `<path d="${dCel(q)}" stroke-linejoin="round" fill="${fill}" stroke="${COR["cell-line"]}" stroke-width=".4"/>`;
-      rot += `<text x="${cx.toFixed(1)}" y="${(cy + 1.4).toFixed(1)}" text-anchor="middle" font-size="${JUNC(q) ? 3 : 3.6}" fill="${corTxt}"${v ? "" : ' opacity=".5"'}>${q}</text>`;
+      rot += `<text x="${cx.toFixed(1)}" y="${(cy + 1.4).toFixed(1)}" text-anchor="middle" font-size="${PEQ(q) ? 3 : 3.6}" fill="${corTxt}"${v ? "" : ' opacity=".5"'}>${q}</text>`;
     });
     o += rot + rotulosMapa();
     if (R.ativ) { const p = new Map(R.ativ.map((x) => [x.a.id, x.pct])); o += contornosZonas((at) => (p.has(at.id) ? pc(p.get(at.id)) : "")); }
