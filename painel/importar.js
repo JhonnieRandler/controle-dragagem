@@ -125,12 +125,16 @@ function lerPlanilhaCiclos(wb) {
     }
     doc.bacia = baciaDosQuadrantes(doc.quadrantes) ?? doc.bacia ?? null;
     const alterados = base ? CAMPOS_CIC.filter((k) => String(base[k] ?? "") !== String(doc[k] ?? "")).map((k) => NOME_CIC[k]) : ["novo ciclo"];
-    if (alterados.length) {                           // linha sem mudança não é conferida de novo
-      const conf = conferirCiclo(doc);
-      erros.push(...conf.erros); avisos.push(...conf.avisos);
-    }
     out.push({ linha: iCab + i + 2, numero, novo: !base, visto: { novo: !base, em: carimbo.get(numero) }, doc, alterados, erros, avisos: alterados.length ? avisos : [] });
   });
+  // sequência conferida com os ciclos já lançados mais os da própria planilha; linha sem mudança não é conferida de novo
+  const todos = new Map(atuais); out.forEach((l) => l.doc && todos.set(l.numero, l.doc));
+  const outros = [...todos].map(([n, d]) => ({ n, bat: d.batelao, ini: isoS(d.inicio_carga), ret: isoS(d.retorno) }));
+  for (const l of out) if (l.doc && l.alterados.length) {
+    const conf = conferirCiclo(l.doc, outros);
+    l.erros.push(...conf.erros); l.avisos.push(...conf.avisos);
+    if (l.novo && l.numero > 1 && !todos.has(l.numero - 1)) l.avisos.push(`número fora da sequência: falta o ciclo ${l.numero - 1}`);
+  }
   return out;
 }
 
@@ -161,22 +165,23 @@ $("#btnPubCiclos").onclick = async () => {
   if (!ls.length) return;
   const b = $("#btnPubCiclos"); b.disabled = true;
   const agora = new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
-  let ok = 0;
+  const total = ls.length; let ok = 0;
   try {
     // shortcut: grava um ciclo por vez (como o formulário); para centenas de ciclos, trocar por gravação em lote
-    for (const l of ls) {
-      msg("#resCiclos", `Publicando ${ok + 1} de ${ls.length}…`);
+    while (ls.length) {                       // o que já foi gravado sai da lista: repetir continua de onde parou
+      const l = ls[0];
+      msg("#resCiclos", `Publicando ${ok + 1} de ${total}…`);
       const notas = (l.doc.notas || []).filter((x) => !/no painel em|importado em/i.test(x));
       notas.push(`Importado em ${agora}` + (l.doc.rdo ? ` (RDO ${l.doc.rdo})` : ""));
       await FB.salvarCiclo({ ...l.doc, volume_ajustado: null, notas, correcoes: l.doc.correcoes || [] }, l.alterados, l.visto);
-      ok++;
+      ls.shift(); ok++;
     }
     IMP.ciclos = null;
     await recarregarDoFirebase();
     msg("#resCiclos", `Publicado: ${ok} ciclo(s).`, "ok");
   } catch (e) {
     console.error(e);
-    msg("#resCiclos", `Falha depois de ${ok} ciclo(s): ` + esc(e.message) + (/permission/i.test(e.message) ? " — confira as regras do Firestore." : ""), "erro");
+    msg("#resCiclos", `Falha no ciclo ${ls[0]?.numero ?? "—"}: ` + esc(e.message) + `. Já publicados: ${ok}; faltam ${ls.length}. Clique em Publicar ciclos para continuar de onde parou.` + (/permission/i.test(e.message) ? " — confira as regras do Firestore." : ""), "erro");
   }
   statusFirebase();
 };

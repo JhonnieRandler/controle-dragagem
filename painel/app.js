@@ -565,7 +565,7 @@ function blFrac(d){
   const B = periodoBaseline(); if (!B) return null;
   return Math.min(1, Math.max(0, (d + 1 - B.ini) / B.dias));
 }
-const JANELA_RITMO = 14;
+const JANELA_RITMO = 14, MIN_RITMO = 7;      // dias: média usada na projeção e mínimo de produção para projetar uma data
 
 function curvasAtividades(ids, ex, corte){
   const atv = ATV().filter(a => ids.includes(a.id)), DS = CR.data_status;
@@ -576,8 +576,10 @@ function curvasAtividades(ids, ex, corte){
   const bl = t => atv.reduce((s,a)=>s + (a.vol||0) * fracBL(a, t+1), 0);
   const p6 = t => t + 1 <= DS + 1 ? exT(t+1) : atv.reduce((s,a) => { const e = exAte(a.id, DS+1), r = Math.max(0, (a.vol||0) - e);
       return s + e + r * fracTend(a, t+1, DS); }, 0) + extra.reduce((s,id)=>s+exAte(id, DS+1),0);
-  const E = exT(corte), ritmo = (E - exT(corte - JANELA_RITMO)) / JANELA_RITMO;
-  const fimProj = ritmo > 0 ? corte + Math.max(0, vTot - E) / ritmo : null;
+  // atividade recém-começada: a média é dos dias desde o primeiro volume, não dos 14
+  const ini = Math.min(...[...atv.map(a=>a.id), ...extra].flatMap(id => [...(ex.get(id) || [])].filter(([d,v]) => v > 0 && d < corte).map(([d]) => d)));
+  const dias = Math.min(JANELA_RITMO, corte - ini), E = exT(corte), ritmo = dias > 0 ? (E - exT(corte - dias)) / dias : 0;
+  const fimProj = ritmo > 0 && dias >= MIN_RITMO ? corte + Math.max(0, vTot - E) / ritmo : null;
   return {atv, vTot, bl, p6, exT, E, ritmo, fimProj};
 }
 
@@ -625,7 +627,7 @@ function renderCronograma(){
 }%</b> · baseline previa ${fN(plan*100,2)
 }% · `
     + (cv.fimProj ? `no ritmo de ${fN(cv.ritmo,2)
-} m³/dia termina em <b>${fData(Math.ceil(cv.fimProj))}</b>` : "sem produção recente para projetar");
+} m³/dia termina em <b>${fData(Math.ceil(cv.fimProj))}</b>` : cv.ritmo > 0 ? `menos de ${MIN_RITMO} dias de produção: ainda é cedo para projetar o término` : "sem produção recente para projetar");
 
   // Gantt + tabela por atividade
   const linhas = atvs.map(a => {
@@ -1274,7 +1276,7 @@ function abrirCiclo(n){
   CIC = {novo: !c, antes: c ? d : null, extra: {notas: d.notas || [], correcoes: d.correcoes || []}, visto: {novo: !c, em: c?.orig?.em}};
   const f = $("#fCiclo");
   CAMPOS_CIC.forEach(k => { f.elements[k].value = d[k] ?? ""; });
-  f.elements.numero.readOnly = !!c;
+  f.elements.numero.readOnly = !!c; $("#btnCicExcluir").hidden = !c;
   f.elements.bacia.value = baciaDosQuadrantes(d.quadrantes) ?? (c ? d.bacia ?? "" : "");
   $("#dlCota").innerHTML = [...new Set(cs.map(x => x.cota).filter(v => v != null))].map(v => `<option value="${v}">`).join("");
   $("#dlgTit").textContent = c ? `Editar ciclo ${c.n}` : "Novo ciclo";
@@ -1292,8 +1294,10 @@ function lerFormCiclo(){
 }
 /** volume da última carga lançada antes do ciclo n */
 const volTipico = n => S.dados.ciclos.filter(c => c.n < n && c.vol != null && !c.estimado).sort((a,b) => b.n - a.n)[0]?.vol ?? VOL_CARGA;
-/** o que não pode ser verdade num ciclo, venha do formulário ou da planilha: {erros, avisos} */
-function conferirCiclo(d){
+const PLATO = {sul5: -5, norte10: -10};             // áreas do mapa com cota de projeto única
+/** o que não pode ser verdade num ciclo, venha do formulário ou da planilha: {erros, avisos}
+    outros = ciclos já lançados [{n, bat, ini, ret}], para conferir a sequência do batelão */
+function conferirCiclo(d, outros = S.dados.ciclos.map(c => ({n:c.n, bat:c.bat, ini:c.t.ini, ret:c.t.ret}))){
   const erros = [], avisos = [], agora = Date.now() / 864e5 + 25569;
   if (!d.batelao) erros.push("informe o batelão");
   if (!d.inicio_carga) erros.push("informe o início do carregamento");
@@ -1312,12 +1316,21 @@ function conferirCiclo(d){
   if (d.cota != null && !(d.cota < 0 && d.cota > -30)) erros.push(`cota ${fN(d.cota, 2)} impossível (use negativa, ex.: -12)`);
   if (d.volume != null && !(d.volume > 0)) erros.push("o volume tem de ser maior que zero");
   else if (d.volume > 1.5 * volTipico(d.numero)) avisos.push(`volume de ${fN(d.volume)} m³, bem acima da carga anterior (${fN(volTipico(d.numero))} m³)`);
+  const difere = d.cota == null ? [] : lerQuadrantes(d.quadrantes).lista.map(q => [q, PLATO[window.MAPA_BASE?.malha?.[q]?.bloco]]).filter(([,p]) => p != null && p !== d.cota);
+  if (difere.length) avisos.push(`cota ${fN(d.cota, 1)}, mas ${difere.map(([q,p]) => `${q} é do platô ${p}`).join(", ")}`);
+  // o mesmo batelão não pode começar a carregar antes de voltar do ciclo anterior dele
+  const ini = isoS(d.inicio_carga), ret = isoS(d.retorno), meus = outros.filter(c => c.bat === d.batelao).sort((a,b) => a.n - b.n);
+  const prev = meus.filter(c => c.n < d.numero).pop(), prox = meus.find(c => c.n > d.numero);
+  if (prev?.ret != null && ini != null && ini < prev.ret) avisos.push(`o ${d.batelao} só voltou do ciclo ${prev.n} em ${fDH(prev.ret)}`);
+  if (prox?.ini != null && ret != null && prox.ini < ret) avisos.push(`o ${d.batelao} já tinha começado o ciclo ${prox.n} em ${fDH(prox.ini)}`);
   return {erros, avisos};
 }
+const proximoCiclo = () => Math.max(0, ...S.dados.ciclos.map(c => c.n)) + 1;
 function validarCiclo(){
   const d = lerFormCiclo(), {erros, avisos} = conferirCiclo(d);
   if (!(Number.isInteger(d.numero) && d.numero > 0)) erros.push("número do ciclo inválido");
   else if (CIC?.novo && S.dados.ciclos.some(c => c.n === d.numero)) erros.push(`o ciclo ${d.numero} já existe — use o ✎ dele na tabela`);
+  else if (CIC?.novo && d.numero !== proximoCiclo()) avisos.push(`número fora da sequência: o próximo ciclo é o ${proximoCiclo()}`);
   const q = lerQuadrantes(d.quadrantes);
   if (!d.quadrantes) avisos.push("sem quadrante: o ciclo não aparece no mapa nem entra no filtro de bacia");
   if (q.erros.length) avisos.push(`quadrante não reconhecido: ${q.erros.join(", ")}`);
@@ -1326,10 +1339,6 @@ function validarCiclo(){
   $("#cicQuadAviso").textContent = q.erros.length || fora.length ? "Confira: " + [...q.erros, ...fora].join(", ") : "";
   if (d.despejo && d.volume == null) avisos.push(`despejado sem volume: o painel estima ${fN(volTipico(d.numero))} m³, como na carga anterior`);
   if (d.volume != null && !d.despejo) avisos.push("volume lançado antes do despejo");
-  // o mesmo batelão não pode começar a carregar antes de voltar do ciclo anterior dele
-  const ini = isoS(d.inicio_carga);
-  const prev = ini == null ? null : S.dados.ciclos.filter(c => c.bat === d.batelao && c.n < d.numero).sort((a,b) => b.n - a.n)[0];
-  if (prev?.t.ret != null && ini < prev.t.ret) avisos.push(`o ${d.batelao} só voltou do ciclo ${prev.n} em ${fDH(prev.t.ret)}`);
   $("#cicVal").innerHTML = (erros.length ? `<span class="erro">Corrija antes de salvar:</span><ul>${erros.map(e => `<li>${esc(e)}</li>`).join("")}</ul>` : "")
     + (avisos.length ? `<span class="tag warn">confira</span><ul>${avisos.map(e => `<li>${esc(e)}</li>`).join("")}</ul>` : "");
   $("#btnCicSalvar").disabled = erros.length > 0;
@@ -1343,6 +1352,7 @@ async function recarregarDoFirebase(){
 }
 async function salvarCiclo(){
   const {d, erros} = validarCiclo(); if (erros.length) return;
+  if (CIC.novo && d.numero !== proximoCiclo() && !confirm(`O próximo ciclo é o ${proximoCiclo()}, e você digitou ${d.numero}.\n\nSalvar como ciclo ${d.numero} mesmo assim?`)) return;
   const agora = new Date().toLocaleString("pt-BR", {dateStyle:"short", timeStyle:"short"});
   const notas = (CIC.extra.notas || []).filter(x => !/produção|posterior à aferição|no painel em/i.test(x));
   notas.push(`${CIC.novo ? "Lançado" : "Editado"} no painel em ${agora}` + (d.rdo ? ` (RDO ${d.rdo})` : ""));
@@ -1360,8 +1370,21 @@ async function salvarCiclo(){
     $("#cicVal").innerHTML = `<span class="erro">Erro ao salvar:</span> ${esc(e.message || e)}` + (/permission/i.test(e.message) ? " — confira as regras do Firestore." : "");
   } finally { b.disabled = false; b.textContent = "Salvar"; }
 }
+async function excluirCiclo(){
+  const n = CIC.antes.numero;
+  if (!confirm(`Excluir o ciclo ${n} (${CIC.antes.batelao || "sem batelão"}, ${fDH(isoS(CIC.antes.inicio_carga))})?\n\nO volume dele sai do avanço. Não há botão para desfazer: os dados ficam só no histórico do banco.`)) return;
+  const b = $("#btnCicExcluir"); b.disabled = true; b.textContent = "Excluindo…";
+  try {
+    await window.FB.excluirCiclo(n, CIC.visto);
+    $("#dlgCiclo").close();
+    await recarregarDoFirebase();
+    $("#cicRes").innerHTML = `<span class="ok">Ciclo ${n} excluído.</span>`;
+  } catch (e) { console.error(e); $("#cicVal").innerHTML = `<span class="erro">Não excluído:</span> ${esc(e.message || e)}`; }
+  finally { b.disabled = false; b.textContent = "Excluir ciclo"; }
+}
 if (EDICAO) {
   $("#btnCicNovo").onclick = () => abrirCiclo(null);
+  $("#btnCicExcluir").onclick = excluirCiclo;
   const f = $("#fCiclo");
   f.addEventListener("input", e => {
     if (e.target.name === "quadrantes") f.elements.bacia.value = baciaDosQuadrantes(e.target.value) ?? (CIC?.antes?.bacia || "");

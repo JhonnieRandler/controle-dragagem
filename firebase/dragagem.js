@@ -259,12 +259,32 @@ export async function salvarCiclo(ciclo, alterados = [], visto = {}) {
   return transacao(async (tx) => {
     const atual = await tx.get(ref), principal = await tx.get(refControle(ID));
     if (atual.exists() && (visto.novo || emMs(atual.data()) !== visto.em)) throw new Error(visto.novo
-      ? `o ciclo ${ciclo.numero} já foi lançado por outra pessoa; recarregue a página`
+      ? `o ciclo ${ciclo.numero} já foi lançado, por outra pessoa ou por uma tentativa anterior; recarregue a página e confira`
       : `outra pessoa alterou o ciclo ${ciclo.numero} depois que você abriu; nada foi gravado. Feche, confira os dados novos e edite de novo`);
     const total = (principal.data()?.ciclos?.total || 0) + (atual.exists() ? 0 : 1);
     tx.set(ref, doc);
     tx.set(refControle(ID), { ciclos: { total, publicado_em: serverTimestamp() }, atualizado_em: serverTimestamp() }, { merge: true });
-    registrarPublicacao(ID, { tipo: "ciclo", numero: ciclo.numero, rdo: ciclo.rdo || null, campos: alterados, arquivos: [] }, tx);
+    // histórico com o valor antigo e o novo de cada campo que mudou (o antigo é o do servidor, não o da tela)
+    const velho = atual.data() || {}, mudou = Object.keys(ciclo).filter((k) => !SEM_HIST.includes(k) && (velho[k] ?? null) !== doc[k]);
+    const so = (o) => Object.fromEntries(mudou.map((k) => [k, o[k] ?? null]));
+    registrarPublicacao(ID, { tipo: "ciclo", numero: ciclo.numero, rdo: ciclo.rdo || null, campos: alterados,
+      antes: atual.exists() ? so(velho) : null, depois: so(doc), arquivos: [] }, tx);
+    return { total };
+  });
+}
+const SEM_HIST = ["notas", "correcoes", "volume_ajustado"];
+
+/** Exclui um ciclo lançado por engano; o documento inteiro fica no histórico (publicacoes, campo antes). */
+export async function excluirCiclo(numero, visto = {}) {
+  const ref = refDoc(ID, "ciclos", nomeDoc({ numero }));
+  return transacao(async (tx) => {
+    const atual = await tx.get(ref), principal = await tx.get(refControle(ID));
+    if (!atual.exists()) throw new Error(`o ciclo ${numero} já não existe; recarregue a página`);
+    if (emMs(atual.data()) !== visto.em) throw new Error(`outra pessoa alterou o ciclo ${numero} depois que você abriu; nada foi excluído. Feche e confira os dados novos`);
+    const total = Math.max(0, (principal.data()?.ciclos?.total || 0) - 1);
+    tx.delete(ref);
+    tx.set(refControle(ID), { ciclos: { total, publicado_em: serverTimestamp() }, atualizado_em: serverTimestamp() }, { merge: true });
+    registrarPublicacao(ID, { tipo: "ciclo excluído", numero, antes: atual.data(), depois: null, arquivos: [] }, tx);
     return { total };
   });
 }
