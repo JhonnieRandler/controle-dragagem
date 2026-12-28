@@ -664,6 +664,7 @@ def aplicar_novo_plano(fn, malha, folga=2):
         bloco = ("norte10" if t[0] == "B" or (t[0] == "T" and t != "T19") else "sul5" if t[0] in "AT" else "norte" if t[0] == "N"
                  else malha[t]["bloco"])
         nova[t] = {"c": [round(c[0], 2), round(c[1], 2)], "p": [[round(x, 2), round(y, 2)] for x, y in pol], "bloco": bloco}
+    nova["N88"].update(bloco="sul", letra="B")       # é da bacia Sul (usuário, 28/12/2026): coluna B, ao lado do 7B e do 8C
     sairam = sorted(set(malha) - set(nova)); assert not sairam, f"novo plano: saíram {sairam}"
     print(f"  novo plano: {len(nova)} células, {len(set(nova) - set(malha))} novas")
     return nova

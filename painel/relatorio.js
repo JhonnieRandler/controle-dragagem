@@ -180,7 +180,7 @@
           <div class="rf-card rf-planta"><div class="rf-card-t"><h3>Mapa de quadrantes</h3><span class="rf-chip">${REL.mapa === "acu" ? `Volume acumulado até ${fDataC(ate)}` : `Volume de ${fDataC(de)} a ${fDataC(ate)}`} · ${mapa ? mapa.n : 0} quadrantes</span></div>
             ${mapa ? mapa.svg : '<div class="rf-vazio">Base do mapa indisponível</div>'}
             <div class="rf-leg">${mapa ? mapa.leg.map(([c, t]) => `<span><i style="background:${c}"></i>${t} m³</span>`).join("") : ""}
-              <span><i class="q" style="background:${COR.chip};border-color:${COR.muted}"></i>Platô de projeto</span>${R.ativ ? `<span><i class="ln"></i>Atividade do cronograma (% executado)</span>` : ""}</div>
+              ${R.ativ ? `<span><i class="ln"></i>Atividade do cronograma (% executado)</span>` : `<span><i class="q" style="background:${COR.chip};border-color:${COR.muted}"></i>Divisa de platô ou bacia</span>`}</div>
           </div>
           <div class="rf-segs">${cards}</div>
         </div>
