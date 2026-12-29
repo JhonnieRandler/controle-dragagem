@@ -189,7 +189,7 @@ $("#btnPubCiclos").onclick = async () => {
     }
     IMP.ciclos = null;
     await recarregarDoFirebase();
-    msg("#resCiclos", `Publicado: ${ok} ciclo(s).`, "ok");
+    msg("#resCiclos", `Publicado: ${ok} ${ok === 1 ? "ciclo" : "ciclos"}.`, "ok");
   } catch (e) {
     console.error(e);
     msg("#resCiclos", `Falha no ciclo ${ls[0]?.numero ?? "—"}: ` + esc(e.message) + `. Já publicados: ${ok}; faltam ${ls.length}. Clique em Publicar ciclos para continuar de onde parou.` + (/permission/i.test(e.message) ? " — confira as regras do Firestore." : ""), "erro");

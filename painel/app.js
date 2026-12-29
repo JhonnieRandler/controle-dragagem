@@ -288,7 +288,7 @@ function render(){
 
 function renderAlertas(){
   const cs = S.dados.ciclos.filter(c => c.avisos.length);
-  $("#alertas").innerHTML = cs.length ? `<details class="alertas"><summary>⚠ ${cs.length} ciclo(s) com dados a conferir</summary>
+  $("#alertas").innerHTML = cs.length ? `<details class="alertas"><summary>⚠ ${cs.length} ${cs.length === 1 ? "ciclo" : "ciclos"} com dados a conferir</summary>
     <ul style="margin:6px 0 0;padding-left:18px">${cs.map(c => `<li>Ciclo ${c.n}: ${esc(c.avisos.join("; "))}</li>`).join("")}</ul></details>` : "";
 }
 
@@ -318,7 +318,7 @@ function renderNotaBat(cs, corte){
   const nome = p => `<b>${p.b.obs ? esc(p.b.obs) + " · " : ""}${fData(p.ate)}</b> (${fN(p.fator * 100, 1)}%)`;
   const est = cs.filter(c => c.vol != null && !c.per).length || usados.filter(c => !c.per).length;
   el.innerHTML = `<span class="ico">✓</span> Volumes ajustados pel${pers.length > 1 ? "as batimetrias" : "a batimetria"} ${pers.length > 1 ? pers.slice(0, -1).map(nome).join(", ") + " e " + nome(pers.at(-1)) : pers.map(nome).join("")}`
-    + (est ? `. <span class="est">${est} ciclo(s) depois de ${fData(P.desde)} ainda sem batimetria: fator acumulado de ${fN(P.fAcu * 100, 1)}% (estimativa).</span>` : ".");
+    + (est ? `. <span class="est">${est} ${est === 1 ? "ciclo" : "ciclos"} depois de ${fData(P.desde)} ainda sem batimetria: fator acumulado de ${fN(P.fAcu * 100, 1)}% (estimativa).</span>` : ".");
 }
 function renderKpis(cs){
   const comVol = cs.filter(c => c.vol != null);       // médias só com ciclos que já têm volume apontado
@@ -872,7 +872,7 @@ function escalaMapa(ag, lim){
 function ligarCelulas(ag){
   $("#mapa").querySelectorAll(".cel").forEach(g => {
     const q = g.dataset.q, a = ag.get(q);
-    g.addEventListener("mousemove", e => mostrarTip(e, a ? `<b>${q}</b><br>${fN(a.vol)} m³ · ${a.cic} ciclo(s)<br>Última: ${fData(a.ult)}<br>Cota: ${a.cota} m` : `<b>${q}</b><br>sem dragagem ${S.mEsc==="acu"?"registrada":"no período"}`));
+    g.addEventListener("mousemove", e => mostrarTip(e, a ? `<b>${q}</b><br>${fN(a.vol)} m³ · ${a.cic} ${a.cic === 1 ? "ciclo" : "ciclos"}<br>Última: ${fData(a.ult)}<br>Cota: ${a.cota} m` : `<b>${q}</b><br>sem dragagem ${S.mEsc==="acu"?"registrada":"no período"}`));
     g.addEventListener("mouseleave", esconderTip);
     g.addEventListener("click", () => { S.sel = q; esconderTip(); renderMapa(); renderDetalhe(); });
   });
@@ -892,7 +892,7 @@ function aplicarZoom(svg, b){
   z.fx = lim(z.fx); z.fy = lim(z.fy);
   const w = b[2]/z.k, h = b[3]/z.k;
   svg.setAttribute("viewBox", `${(b[0] + z.fx*b[2] - w/2).toFixed(2)} ${(b[1] + z.fy*b[3] - h/2).toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)}`);
-  svg.style.touchAction = z.k > 1 ? "none" : "pan-y pinch-zoom";
+  svg.style.touchAction = "pan-y";          // no toque: um dedo rola a página, dois mexem na planta
   svg.style.cursor = z.k > 1 ? "grab" : "";
   const n = $("#zNivel"); if (n) n.textContent = z.k > 1 ? `${z.k.toFixed(1).replace(".0","")}×` : "";
   const r = $("#zReset"); if (r) r.disabled = z.k === 1;
@@ -914,6 +914,8 @@ function ligarZoom(svg, b){
     e.preventDefault(); zoomEm(svg, b, Math.exp(-e.deltaY / 300), ...pos(e));
   }, {passive:false});
   svg.addEventListener("dblclick", e => { e.preventDefault(); zoomEm(svg, b, 2, ...pos(e)); });
+  // com dois dedos o navegador não rola nem aumenta a página (igual a controles/js/gestos.js)
+  ["touchstart", "touchmove"].forEach(t => svg.addEventListener(t, e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, {passive:false}));
   const pts = new Map(); let ini = null;
   svg.addEventListener("pointerdown", e => {
     pts.set(e.pointerId, [e.clientX, e.clientY]); mapaArrastou = false;
@@ -925,11 +927,12 @@ function ligarZoom(svg, b){
     const r = svg.getBoundingClientRect();
     if (pts.size === 2) {                         // pinça
       const [p1, p2] = [...pts.values()], d = Math.hypot(p1[0]-p2[0], p1[1]-p2[1]);
+      zoomMapa.fx -= (e.clientX - ant[0])/2 / r.width / zoomMapa.k; zoomMapa.fy -= (e.clientY - ant[1])/2 / r.height / zoomMapa.k;   // os dedos também arrastam
       if (ini && ini.d) { zoomEm(svg, b, d / ini.d, ((p1[0]+p2[0])/2 - r.left)/r.width, ((p1[1]+p2[1])/2 - r.top)/r.height); ini.d = d; }
       else ini = {d};
       mapaArrastou = true; esconderTip(); return;
     }
-    if (zoomMapa.k === 1) return;
+    if (zoomMapa.k === 1 || e.pointerType === "touch") return;
     if (!mapaArrastou && Math.hypot(e.clientX - ini.x, e.clientY - ini.y) < 5) return;
     if (!mapaArrastou) svg.setPointerCapture(e.pointerId);
     mapaArrastou = true; esconderTip(); svg.style.cursor = "grabbing";
@@ -1108,11 +1111,11 @@ function renderMapaReal(){
 
 function renderDetalhe(){
   const el = $("#detalhe");
-  if (!S.sel) { el.innerHTML = `<div class="sub so-tela">Clique num quadrante para ver os ciclos.</div>` + resumoTop(); return; }
+  if (!S.sel) { el.innerHTML = `<div class="sub so-tela">${matchMedia("(pointer:coarse)").matches ? "Toque num quadrante para ver os ciclos. Use dois dedos para aproximar e mover o mapa." : "Clique num quadrante para ver os ciclos."}</div>` + resumoTop(); return; }
   const cs = S.dados.ciclos.filter(c => c.quads.includes(S.sel)).sort((a,b)=>refData(a)-refData(b));
   const vol = cs.reduce((s,c)=>s+(c.vol!=null?volDe(c):0)/(c.quads.length||1),0);
   el.innerHTML = `<div class="head"><h2>Quadrante ${S.sel}</h2><button class="btn" id="limpaSel">×</button></div>
-    <div class="sub">${cs.length} ciclo(s) na obra · ${fN(vol)} m³ (rateado) · cotas ${[...new Set(cs.map(c=>cotaQ(c, S.sel)))].join(", ")} m</div>
+    <div class="sub">${cs.length} ${cs.length === 1 ? "ciclo" : "ciclos"} na obra · ${fN(vol)} m³ (rateado) · cotas ${[...new Set(cs.map(c=>cotaQ(c, S.sel)))].join(", ")} m</div>
     <table><tr><th>Ciclo</th><th>Data</th><th>Bat.</th><th>Cota</th><th>Quadrantes</th></tr>
     ${cs.map(c=>`<tr style="${noPeriodo(c)?"":"opacity:.5"}"><td>${c.n}</td><td>${fDataC(refData(c))}</td><td>${esc(c.bat)}</td><td>${esc(cotaQ(c, S.sel))}</td><td>${esc(c.quadTxt)}</td></tr>`).join("")}</table>
     <div class="nota">Esmaecidos: fora do período selecionado.</div>`;
@@ -1224,7 +1227,7 @@ if (EDICAO) {
       BAT.sort((a,b) => a.data - b.data).forEach(b => delete b.legado);
       const r = await window.FB.salvarBatimetrias(BAT.map(b => ({data: fIso(b.data), volume: b.volume, tipo: b.tipo, obs: b.obs || null})), BAT_VISTAS);
       BAT_VISTAS = r.vistas;
-      BAT_SALVA = batJson(BAT); res.innerHTML = `<span class="ok">Salvo</span> (${BAT.length} batimetria(s)).`; render();
+      BAT_SALVA = batJson(BAT); res.innerHTML = `<span class="ok">Salvo</span> (${BAT.length} ${BAT.length === 1 ? "batimetria" : "batimetrias"}).`; render();
     } catch (e) { res.innerHTML = `<span class="erro">Erro ao salvar:</span> ${esc(e.message || e)}`; }
     finally { btn.disabled = false; }
   };
@@ -1452,7 +1455,7 @@ function abrirTela(t){
   if (t === "cron") t = "cronograma";
   const rel = t === "relatorio";                       // #relatorio: folha do modo relatório (painel/relatorio.js) sobre o Painel
   if (!TELAS[t] || !$(TELAS[t])) t = "painel";          // aba que o usuário não tem: volta ao Painel
-  $("#abas").querySelectorAll("button").forEach(b => b.classList.toggle("on", (b.dataset.t === "cron" ? "cronograma" : b.dataset.t) === t));
+  $("#abas").querySelectorAll("button").forEach(b => b.setAttribute("aria-current", b.classList.toggle("on", (b.dataset.t === "cron" ? "cronograma" : b.dataset.t) === t) ? "page" : "false"));
   Object.entries(TELAS).forEach(([k, sel]) => { const el = $(sel); if (el) el.hidden = k !== t; });
   const ab = $("#abas"), on = ab.querySelector(".on");          // aba escolhida visível quando as abas rolam
   const ro = on?.getBoundingClientRect(), ra = ab.getBoundingClientRect();
