@@ -10,6 +10,7 @@
    gravação sem o papel certo, mesmo que alguém altere a página pelo "inspecionar". */
 import { lerSessao, script, carregarXLSX } from "../../controles/js/sessao.js";
 import "../../controles/js/teclado.js";
+import "../../controles/js/relatorio.js";
 import { celular } from "../../controles/js/celular.js";
 import { montar as montarConta } from "../../controles/js/conta.js";
 import * as DR from "../firebase/dragagem.js";

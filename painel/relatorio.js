@@ -24,7 +24,7 @@
       <label id="relVerL" hidden>Versão <select id="relVer"><option value="cron">Com cronograma</option><option value="geral">Geral (sem cronograma)</option></select></label>
       <label>Mapa <select id="relMapa"><option value="acu">Acumulado</option><option value="per">Só o período</option></select></label>
       </div>
-    <div class="rel-ac"><button class="btn" id="relPng"><span class="rel-longo">Baixar imagem (PNG)</span><span class="rel-curto">Imagem</span></button><button class="btn" id="relImprimir"><span class="rel-longo">Imprimir / PDF</span><span class="rel-curto">PDF</span></button><button class="btn primary rel-x" id="relFechar">Fechar<span class="rel-longo"> (Esc)</span></button></div>
+    <div class="rel-ac"><button class="btn rel-copia" aria-live="polite" title="Copia só os blocos, sem cabeçalho e sem fundo, para colar numa apresentação"><span class="rel-longo">Copiar imagem</span><span class="rel-curto">Copiar</span></button><button class="btn rel-png" id="relPng"><span class="rel-longo">Baixar imagem (PNG)</span><span class="rel-curto">Imagem</span></button><button class="btn" id="relImprimir"><span class="rel-longo">Imprimir / PDF</span><span class="rel-curto">PDF</span></button><button class="btn primary rel-x" id="relFechar">Fechar<span class="rel-longo"> (Esc)</span></button></div>
   </div>
     <div class="rel-palco" id="relPalco"><div class="rel-folha" id="relFolha"></div></div>
   </div>`);
@@ -168,6 +168,7 @@
       cards = grupos.map(([n, v, k]) => `<div class="rf-seg"><div class="rf-seg-n">${esc(n)}</div><div class="rf-seg-v">${fN(v)} <small>m³</small></div><div class="rf-seg-q">${k} ciclos · ${pc(v / R.acu)} do dragado</div></div>`).join("");
     }
     const P = S.dados.bat, bats = P?.per?.length ? P.per.slice(-3).map((p) => `<div><b>${fN(p.acu)} <small>m³</small></b><span>${esc(p.b.obs || "Batimetria")} · ${fData(p.ate)}</span></div>`).join("") : `<p class="rf-vazio">Sem batimetria cadastrada</p>`;
+    $("#relPng").dataset.arquivo = `relatorio_dragagem_${fIso(ate)}`;   // a imagem é gerada em controles/js/relatorio.js
     $("#relFolha").innerHTML = `
       <div class="rf-cab">
         <div><h1>Avanço da dragagem</h1><p>Bacia de evolução · WS-F3 — Consórcio Santa Dulce</p></div>
@@ -245,21 +246,4 @@
   // dados novos (tempo real): a folha aberta acompanha
   const antes = window.aoAtualizarDados;
   window.aoAtualizarDados = () => { antes?.(); render(); };
-
-  // imagem PNG (html2canvas, baixado na primeira vez)
-  const carregar = (src) => new Promise((ok, erro) => { if ([...document.scripts].some((s) => s.src === src)) return ok();
-    const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = erro; document.head.appendChild(s); });
-  $("#relPng").onclick = async () => {
-    const b = $("#relPng"), rotulo = b.innerHTML; b.disabled = true; b.textContent = "Gerando…";
-    try {
-      if (typeof html2canvas === "undefined") await carregar("https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js");
-      const c = $("#relFolha").cloneNode(true); c.removeAttribute("id");
-      c.style.cssText = "position:fixed;left:0;top:0;transform:none;z-index:-1;box-shadow:none";
-      document.body.appendChild(c);
-      const canvas = await html2canvas(c, { scale: 2, backgroundColor: "#f5f7fa", logging: false });
-      c.remove();
-      canvas.toBlob((bl) => { const a = document.createElement("a"); a.href = URL.createObjectURL(bl); a.download = `relatorio_dragagem_${$("#relAte").value}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }, "image/png");
-    } catch (err) { alert("Não foi possível gerar a imagem (é preciso internet na primeira vez). Use Imprimir / PDF ou uma captura de tela."); }
-    b.disabled = false; b.innerHTML = rotulo;
-  };
 })();
