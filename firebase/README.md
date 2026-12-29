@@ -6,7 +6,7 @@ Banco: **Cloud Firestore**, `(default)`. SDK web 13.4.0 (gstatic), sem build.
 
 | Arquivo | Para quê | Reutilizável? |
 |---|---|---|
-| `../../controles/firebase/firebase-init.js` | configuração do app, `db` (Firestore) e Analytics opcional | cópia única, usada por todos os sites |
+| `../../controles/firebase/firebase-init.js` | configuração do app, `db` (Firestore) | cópia única, usada por todos os sites |
 | `../../controles/firebase/controles.js` | funções genéricas: ler/gravar o controle, substituir coleção inteira em lotes, histórico | idem |
 | `../../controles/firebase/conta.js` | login Google e lista de acessos | idem |
 | `dragagem.js` | mapeamento do controle de dragagem (linhas da planilha ⇄ documentos) | não — modelo para outros controles |

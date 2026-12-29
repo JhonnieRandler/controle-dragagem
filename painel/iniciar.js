@@ -8,7 +8,6 @@
    3. injeta o corpo (painel/corpo.html), carrega painel/app.js e os extras do modo.
    O modo só decide o que aparece: as regras do Firestore recusam no servidor qualquer leitura ou
    gravação sem o papel certo, mesmo que alguém altere a página pelo "inspecionar". */
-import { ligarAnalytics } from "../../controles/firebase/firebase-init.js";
 import { lerSessao, script, carregarXLSX } from "../../controles/js/sessao.js";
 import "../../controles/js/teclado.js";
 import { celular } from "../../controles/js/celular.js";
@@ -60,7 +59,6 @@ async function iniciar() {
     window.aoAtualizarDados?.();
   });
   montarConta(ses);
-  ligarAnalytics().catch(() => {});
 }
 
 iniciar().catch((e) => {
