@@ -24,7 +24,7 @@
       <label id="relVerL" hidden>Versão <select id="relVer"><option value="cron">Com cronograma</option><option value="geral">Geral (sem cronograma)</option></select></label>
       <label>Mapa <select id="relMapa"><option value="acu">Acumulado</option><option value="per">Só o período</option></select></label>
       </div>
-    <div class="rel-ac"><button class="btn rel-copia" aria-live="polite" title="Copia só os blocos, sem cabeçalho e sem fundo, para colar numa apresentação"><span class="rel-longo">Copiar imagem</span><span class="rel-curto">Copiar</span></button><button class="btn rel-png" id="relPng"><span class="rel-longo">Baixar imagem (PNG)</span><span class="rel-curto">Imagem</span></button><button class="btn" id="relImprimir"><span class="rel-longo">Imprimir / PDF</span><span class="rel-curto">PDF</span></button><button class="btn primary rel-x" id="relFechar">Fechar<span class="rel-longo"> (Esc)</span></button></div>
+    <div class="rel-ac"><button class="btn rel-copia" aria-live="polite" title="Copia só os blocos, sem cabeçalho e sem fundo, para colar numa apresentação"><span class="rel-longo">Copiar imagem</span><span class="rel-curto">Copiar</span></button><button class="btn rel-png" id="relPng"><span class="rel-longo">Baixar imagem (PNG)</span><span class="rel-curto">Imagem</span></button><button class="btn rel-pdf"><span class="rel-longo">Baixar PDF</span><span class="rel-curto">PDF</span></button><button class="btn primary rel-x" id="relFechar">Fechar<span class="rel-longo"> (Esc)</span></button></div>
   </div>
     <div class="rel-palco" id="relPalco"><div class="rel-folha" id="relFolha"></div></div>
   </div>`);
@@ -231,7 +231,6 @@
 
   $("#btnRelatorio")?.addEventListener("click", abrir);
   $("#relFechar").onclick = fechar;
-  $("#relImprimir").onclick = () => window.print();
   $("#relPer").onchange = (e) => { REL.per = e.target.value; render(); };
   $("#relVer").onchange = (e) => { REL.ver = e.target.value; render(); };
   $("#relMapa").onchange = (e) => { REL.mapa = e.target.value; render(); };
