@@ -1108,7 +1108,7 @@ function renderMapaReal(){
 
 function renderDetalhe(){
   const el = $("#detalhe");
-  if (!S.sel) { el.innerHTML = `<div class="sub">Clique num quadrante para ver os ciclos.</div>` + resumoTop(); return; }
+  if (!S.sel) { el.innerHTML = `<div class="sub so-tela">Clique num quadrante para ver os ciclos.</div>` + resumoTop(); return; }
   const cs = S.dados.ciclos.filter(c => c.quads.includes(S.sel)).sort((a,b)=>refData(a)-refData(b));
   const vol = cs.reduce((s,c)=>s+(c.vol!=null?volDe(c):0)/(c.quads.length||1),0);
   el.innerHTML = `<div class="head"><h2>Quadrante ${S.sel}</h2><button class="btn" id="limpaSel">×</button></div>
@@ -1501,6 +1501,7 @@ if (EDICAO) {
   $("#btnAtualizar").onclick = () => { abrirTela("atualizar"); window.scrollTo({top:0}); };
   $("#btnRecarregar").onclick = () => location.reload();
 }
+window.redesenharPainel = () => render();            // PDF do Painel (iniciar.js)
 $("#btnTema").onclick = () => {
   const el = document.documentElement, escuro = el.dataset.theme ? el.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
   el.dataset.theme = escuro ? "light" : "dark"; LS.set("dragagem.tema", el.dataset.theme); render();

@@ -300,7 +300,7 @@ body.relAberto{overflow:hidden}
 .rf-kpis.q4 b{white-space:nowrap}
 @media print{
   @page{size:1600px 900px;margin:0}
-  body>*:not(#rel){display:none !important}
+  html:not(.imprimindo-tela) body>*:not(#rel){display:none !important}
   html,body{background:#fff !important;overflow:visible !important}
   .rel{position:static;background:none;display:block}
   .rel-bar{display:none}
