@@ -218,7 +218,8 @@ function carregarLinhas(linhas, fonte, meta){
   opts("#fBacia", [...new Set(cs.flatMap(c => c.bacias))].sort());
   opts("#fBatelao", [...new Set(cs.map(c => c.bat))].sort());
   opts("#fCota", [...new Set(cs.flatMap(cotasDe))].sort((a,b)=>b-a), v => `${v} m`);
-  $("#fonte").textContent = fonte;
+  const q = /^Última atualização: (\d\d\/\d\d)\/\d{4} às ([\d:]+)/.exec(fonte);          // no celular só cabe a data (css/celular.css)
+  $("#fonte").innerHTML = q ? `<span class="h-larga">${esc(fonte)}</span><span class="h-curta">Atualizado ${q[1]} ${q[2]}</span>` : esc(fonte);
   render();
 }
 

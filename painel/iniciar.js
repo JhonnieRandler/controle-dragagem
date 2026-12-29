@@ -11,6 +11,7 @@
 import { ligarAnalytics } from "../../controles/firebase/firebase-init.js";
 import { lerSessao, script, carregarXLSX } from "../../controles/js/sessao.js";
 import "../../controles/js/teclado.js";
+import { celular } from "../../controles/js/celular.js";
 import { montar as montarConta } from "../../controles/js/conta.js";
 import * as DR from "../firebase/dragagem.js";
 
@@ -49,6 +50,7 @@ async function iniciar() {
   await script(comV("painel/app.js"));
   await script(comV("painel/relatorio.js"));
   if (edicao) await script(comV("painel/importar.js"));
+  celular({ curto: { atualizar: "Atualizar" }, tabelas: { "#tabBat": 0, "#tabCron": 0, "#tabFases": 0, "#batTab": 0, "#volCron": 0, "#resCiclos": 0, "#tab": 0 } });
   let faltaRestrito = !doFirebase && verCron;      // abriu sem conexão: a parte restrita é lida quando ela voltar
   vigia.ativar(async (nd) => {               // alguém publicou: todos recebem sem recarregar a página
     if (!nd.principal || !nd.ciclos.length) return;
