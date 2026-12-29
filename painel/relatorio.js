@@ -17,16 +17,15 @@
   document.body.insertAdjacentHTML("beforeend", `
   <div id="rel" class="rel" hidden>
     <div class="rel-bar">
-      <b>Modo relatório</b>
+      <b>Modo relatório</b><button type="button" class="btn rel-ft" aria-expanded="false">Filtros</button>
+    <div class="rel-fil">
       <label>Produção <select id="relPer"><option value="7">Últimos 7 dias</option><option value="sem">Semana atual</option><option value="semAnt">Semana anterior</option><option value="mes">Mês atual</option><option value="mesAnt">Mês anterior</option><option value="tudo">Desde o início</option><option value="pers">Personalizado</option></select></label>
-      <label>de <input type="date" id="relDe"></label><label>até <input type="date" id="relAte"></label>
+      <span class="rel-dt"><label>de <input type="date" id="relDe"></label><label>até <input type="date" id="relAte"></label></span>
       <label id="relVerL" hidden>Versão <select id="relVer"><option value="cron">Com cronograma</option><option value="geral">Geral (sem cronograma)</option></select></label>
       <label>Mapa <select id="relMapa"><option value="acu">Acumulado</option><option value="per">Só o período</option></select></label>
-      <span class="esp"></span>
-      <button class="btn" id="relPng">Baixar imagem (PNG)</button>
-      <button class="btn" id="relImprimir">Imprimir / PDF</button>
-      <button class="btn primary" id="relFechar">Fechar (Esc)</button>
-    </div>
+      </div>
+    <div class="rel-ac"><button class="btn" id="relPng"><span class="rel-longo">Baixar imagem (PNG)</span><span class="rel-curto">Imagem</span></button><button class="btn" id="relImprimir"><span class="rel-longo">Imprimir / PDF</span><span class="rel-curto">PDF</span></button><button class="btn primary rel-x" id="relFechar">Fechar<span class="rel-longo"> (Esc)</span></button></div>
+  </div>
     <div class="rel-palco" id="relPalco"><div class="rel-folha" id="relFolha"></div></div>
   </div>`);
   const REL = { per: "7", de: null, ate: null, mapa: "acu", ver: "cron" };
@@ -251,7 +250,7 @@
   const carregar = (src) => new Promise((ok, erro) => { if ([...document.scripts].some((s) => s.src === src)) return ok();
     const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = erro; document.head.appendChild(s); });
   $("#relPng").onclick = async () => {
-    const b = $("#relPng"); b.disabled = true; b.textContent = "Gerando…";
+    const b = $("#relPng"), rotulo = b.innerHTML; b.disabled = true; b.textContent = "Gerando…";
     try {
       if (typeof html2canvas === "undefined") await carregar("https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js");
       const c = $("#relFolha").cloneNode(true); c.removeAttribute("id");
@@ -261,6 +260,6 @@
       c.remove();
       canvas.toBlob((bl) => { const a = document.createElement("a"); a.href = URL.createObjectURL(bl); a.download = `relatorio_dragagem_${$("#relAte").value}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }, "image/png");
     } catch (err) { alert("Não foi possível gerar a imagem (é preciso internet na primeira vez). Use Imprimir / PDF ou uma captura de tela."); }
-    b.disabled = false; b.textContent = "Baixar imagem (PNG)";
+    b.disabled = false; b.innerHTML = rotulo;
   };
 })();
