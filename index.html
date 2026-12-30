@@ -26,40 +26,40 @@
 <!-- versão dos arquivos do painel: ao publicar uma alteração, troque o número em todos os lugares desta página
      (força o navegador a baixar a versão nova em vez de usar a do cache) -->
 <script type="importmap">{"imports":{
-  "../controles/firebase/firebase-init.js":"../controles/firebase/firebase-init.js?v=2026.12.30b",
-  "../controles/firebase/controles.js":"../controles/firebase/controles.js?v=2026.12.30b",
-  "../controles/firebase/conta.js":"../controles/firebase/conta.js?v=2026.12.30b",
-  "../controles/js/conta.js":"../controles/js/conta.js?v=2026.12.30b",
-  "../controles/js/sessao.js":"../controles/js/sessao.js?v=2026.12.30b",
-  "../controles/js/projetos.js":"../controles/js/projetos.js?v=2026.12.30b",
-  "../controles/js/teclado.js":"../controles/js/teclado.js?v=2026.12.30b",
-  "../controles/js/relatorio.js":"../controles/js/relatorio.js?v=2026.12.30b",
-  "../controles/js/celular.js":"../controles/js/celular.js?v=2026.12.30b",
-  "../controles/js/imprimir.js":"../controles/js/imprimir.js?v=2026.12.30b",
-  "./firebase/dragagem.js":"./firebase/dragagem.js?v=2026.12.30b"}}</script>
-<link rel="stylesheet" href="../controles/css/base.css?v=2026.12.30b">
-<link rel="stylesheet" href="painel/app.css?v=2026.12.30b">
-<link rel="stylesheet" href="../controles/css/celular.css?v=2026.12.30b">
+  "../controles/firebase/firebase-init.js":"../controles/firebase/firebase-init.js?v=2026.12.30c",
+  "../controles/firebase/controles.js":"../controles/firebase/controles.js?v=2026.12.30c",
+  "../controles/firebase/conta.js":"../controles/firebase/conta.js?v=2026.12.30c",
+  "../controles/js/conta.js":"../controles/js/conta.js?v=2026.12.30c",
+  "../controles/js/sessao.js":"../controles/js/sessao.js?v=2026.12.30c",
+  "../controles/js/projetos.js":"../controles/js/projetos.js?v=2026.12.30c",
+  "../controles/js/teclado.js":"../controles/js/teclado.js?v=2026.12.30c",
+  "../controles/js/relatorio.js":"../controles/js/relatorio.js?v=2026.12.30c",
+  "../controles/js/celular.js":"../controles/js/celular.js?v=2026.12.30c",
+  "../controles/js/imprimir.js":"../controles/js/imprimir.js?v=2026.12.30c",
+  "./firebase/dragagem.js":"./firebase/dragagem.js?v=2026.12.30c"}}</script>
+<link rel="stylesheet" href="../controles/css/base.css?v=2026.12.30c">
+<link rel="stylesheet" href="painel/app.css?v=2026.12.30c">
+<link rel="stylesheet" href="../controles/css/celular.css?v=2026.12.30c">
 <!-- baixa em paralelo o que o carregador pede um por um: em rede de celular a página abre bem antes -->
 <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js">
 <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js">
-<link rel="modulepreload" href="../controles/firebase/firebase-init.js?v=2026.12.30b">
-<link rel="modulepreload" href="../controles/firebase/controles.js?v=2026.12.30b">
-<link rel="modulepreload" href="./firebase/dragagem.js?v=2026.12.30b">
-<link rel="preload" as="script" href="painel/app.js?v=2026.12.30b">
-<link rel="preload" as="script" href="painel/relatorio.js?v=2026.12.30b">
+<link rel="modulepreload" href="../controles/firebase/firebase-init.js?v=2026.12.30c">
+<link rel="modulepreload" href="../controles/firebase/controles.js?v=2026.12.30c">
+<link rel="modulepreload" href="./firebase/dragagem.js?v=2026.12.30c">
+<link rel="preload" as="script" href="painel/app.js?v=2026.12.30c">
+<link rel="preload" as="script" href="painel/relatorio.js?v=2026.12.30c">
 <!-- tema salvo aplicado já no carregamento (antes do Firebase), para não piscar o tema errado -->
 <script>try { const t = localStorage.getItem("dragagem.tema"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<script src="mapa_base.js?v=2026.12.30b"></script>
-<script src="painel/fundo.js?v=2026.12.30b"></script>
+<script src="mapa_base.js?v=2026.12.30c"></script>
+<script src="painel/fundo.js?v=2026.12.30c"></script>
 </head>
 <!-- Página única. O Painel é público; quem entra com login e tem acesso (aba Acessos / coleção acessos)
      vê também Cronograma, Ciclos e aferição e Atualizar dados. Dados do Firebase (controles/dragagem). -->
 <body>
 <div id="app"></div>
-<script src="../controles/js/esqueleto.js?v=2026.12.30b"></script>
-<script src="painel/esqueleto.js?v=2026.12.30b"></script>
-<script type="module" src="painel/iniciar.js?v=2026.12.30b"></script>
+<script src="../controles/js/esqueleto.js?v=2026.12.30c"></script>
+<script src="painel/esqueleto.js?v=2026.12.30c"></script>
+<script type="module" src="painel/iniciar.js?v=2026.12.30c"></script>
 </body>
 </html>
