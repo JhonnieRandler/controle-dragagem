@@ -14,6 +14,7 @@ import "../../controles/js/relatorio.js";
 import { ligarPdf } from "../../controles/js/imprimir.js";
 import { celular } from "../../controles/js/celular.js";
 import { montar as montarConta } from "../../controles/js/conta.js";
+import { avisarProjetos } from "../../controles/js/projetos.js";
 import * as DR from "../firebase/dragagem.js";
 
 const V = new URL(import.meta.url).searchParams.get("v");            // versão (ver importmap no HTML)
@@ -62,6 +63,8 @@ async function iniciar() {
     if (window.FB) Object.assign(window.FB, { principal: nd.principal, origem: "firebase", erro: null });
     window.aoAtualizarDados?.();
   });
+  // desenho de onde saiu o mapa (gerar_mapa_base.py): trocou o mapa, troque a revisão aqui
+  if (verCron) avisarProjetos(document.getElementById("proj-aviso"), [{ onde: "Mapa", cod: "GEN-DRA-DWG-00001", rev: "A2" }]);
   montarConta(ses);
 }
 
